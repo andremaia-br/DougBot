@@ -52,8 +52,9 @@ import { useNoteRecorder } from "@/components/video-review/recorder";
 import { SendNextVersion } from "@/components/video-review/SendWork";
 import type { ReviewWords } from "@/components/video-review/words";
 import { useToast } from "@/lib/toast";
-import { CURTAIN_START, curtainAt, curtainKey, olderClip, previousVersion } from "./compare";
+import { CURTAIN_START, curtainAt, curtainKey, hasPicture, olderClip, previousVersion } from "./compare";
 import { LayerPanel } from "./LayerPanel";
+import { VersionFrame } from "./VersionFrame";
 import "./design-review.css";
 
 /*
@@ -634,7 +635,9 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const editTitle = !shown?.source ? d.noSource : !open ? d.editClosed : undefined;
 
   // The slide laid over the same slide of the version before it, under a draggable curtain.
-  const older = live || slideRemoved || !pages[slide - 1] ? null : previousVersion(review.versions, version, slide);
+  // The slide shows as a picture or, for a version that is only its page, live: either is compared with the version
+  // right before it, which may itself be only a page (then shown from it, fitted the same).
+  const older = slideRemoved || (!pages[slide - 1] && !live) ? null : previousVersion(review.versions, version, slide);
   const comparing = compare && mode === "comment" && older !== null;
 
   const pins = [
@@ -822,13 +825,26 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                 setCurtain(next);
               }}
             >
-              <img
-                className="dr-picture dr-compare__older"
-                src={pageUrl(older.version, slide, zoom > 1 ? undefined : 1200)}
-                alt={d.versionSlide(older.version, slide)}
-                draggable={false}
-                style={{ clipPath: olderClip(curtain) }}
-              />
+              {hasPicture(older, slide) ? (
+                <img
+                  className="dr-picture dr-compare__older"
+                  src={pageUrl(older.version, slide, zoom > 1 ? undefined : 1200)}
+                  alt={d.versionSlide(older.version, slide)}
+                  draggable={false}
+                  style={{ clipPath: olderClip(curtain) }}
+                />
+              ) : (
+                <div className="dr-compare__older dr-compare__page" style={{ clipPath: olderClip(curtain) }}>
+                  <VersionFrame
+                    orgId={org.id}
+                    reviewId={review.id}
+                    version={older.version}
+                    slide={slide}
+                    box={{ w: size.w * k, h: size.h * k }}
+                    title={d.versionSlide(older.version, slide)}
+                  />
+                </div>
+              )}
               <span className="dr-compare__tag" data-side="older" data-hidden={curtain < 0.12 || undefined}>
                 V{older.version}
               </span>

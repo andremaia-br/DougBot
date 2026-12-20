@@ -112,6 +112,13 @@
 .dr-compare__older {
   pointer-events: none;
 }
+/* The older version shown from its page (made by hand, no pictures): a box the size of the board, cut like a picture. */
+.dr-compare__page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
 .dr-compare__line {
   position: absolute;
   top: 0;

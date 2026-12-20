@@ -242,3 +242,25 @@ test("approving with unsent comments asks for confirmation first", async () => {
   await settle(4);
   expect(calls).toEqual(["decide:approve"]);
 });
+
+test("V4 compares with the V3 made by hand (page only), shown from its page under the curtain", async () => {
+  const pictured = (n: number) => ({
+    version: n,
+    artifactId: `v${n}`,
+    note: "",
+    light: false,
+    pages: [`v${n}p1`],
+    source: true,
+    editedBy: null,
+    createdAt: "",
+  });
+  const byHand = { ...pictured(3), pages: [], editedBy: { id: "u1", name: "Ana" } };
+  await go(review({ version: 4, versions: [pictured(1), pictured(2), byHand, pictured(4)], notes: [] }));
+  const main = screen().getByRole("main");
+  const button = within(main).getByRole("button", { name: "Comparar com a V3" });
+  await act(async () => fireEvent.click(button));
+  await settle(5);
+  const curtain = within(main).getByRole("slider", { name: /cortina|Cortina|curtain/i });
+  expect(curtain.querySelector("img.dr-compare__older")).toBeNull();
+  expect(curtain.querySelector(".dr-compare__page iframe[title='V3, lâmina 1']")).toBeTruthy();
+});

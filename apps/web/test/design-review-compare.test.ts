@@ -4,9 +4,11 @@ import {
   CURTAIN_START,
   curtainAt,
   curtainKey,
+  hasPicture,
   olderClip,
   previousVersion,
 } from "../src/components/design-review/compare";
+import { fitSlide } from "../src/components/design-review/VersionFrame";
 
 type Version = VideoReview["versions"][number];
 const version = (n: number, pages: string[], over: Partial<Version> = {}): Version => ({
@@ -37,8 +39,19 @@ test("a version without that slide, or whose file was removed, is skipped", () =
   ];
   expect(previousVersion(versions, 4, 3)?.version).toBe(1);
   expect(previousVersion(versions, 4, 2)?.version).toBe(3);
-  // A version made by hand has no pictures, so there is nothing to lay over.
-  expect(previousVersion([version(1, []), version(2, ["x"])], 2, 1)).toBeNull();
+  // A version with neither pictures nor a page has nothing to lay over.
+  expect(previousVersion([version(1, [], { source: false }), version(2, ["x"])], 2, 1)).toBeNull();
+});
+
+test("a version made by hand in the editor (its page, no pictures) is the one before the next, not skipped", () => {
+  // V1 and V2 pictured, V3 saved in the editor (page only), V4 pictured again.
+  const versions = [version(1, ["a"]), version(2, ["b"]), version(3, []), version(4, ["d"])];
+  expect(previousVersion(versions, 4, 1)?.version).toBe(3);
+  expect(hasPicture(versions[2] as Version, 1)).toBe(false);
+  expect(hasPicture(versions[3] as Version, 1)).toBe(true);
+  // V3 itself compares with V2; a proposal made on V3 (shown as the version after it) with V3.
+  expect(previousVersion(versions, 3, 1)?.version).toBe(2);
+  expect(previousVersion(versions.slice(0, 3), 4, 1)?.version).toBe(3);
 });
 
 test("the curtain follows the pointer and stays on the board", () => {
@@ -64,4 +77,16 @@ test("arrow keys, Home and End move the curtain; other keys are left alone", () 
   expect(curtainKey("Home", 0.5, false)).toBe(0);
   expect(curtainKey("End", 0.5, false)).toBe(1);
   expect(curtainKey("a", 0.5, false)).toBeNull();
+});
+
+test("a slide shown from its page is fitted whole into the board at its own size, at any screen size", () => {
+  // A square post on a phone's board (358 px) and on a wide one: scaled whole, nothing cut, centered.
+  expect(fitSlide({ w: 1080, h: 1080 }, { w: 358, h: 358 })).toEqual({ k: 358 / 1080, x: 0, y: 0 });
+  const tall = fitSlide({ w: 1080, h: 1350 }, { w: 358, h: 358 });
+  expect(tall.k).toBeCloseTo(358 / 1350);
+  expect(1080 * tall.k + 2 * tall.x).toBeCloseTo(358);
+  const wide = fitSlide({ w: 1920, h: 1080 }, { w: 900, h: 600 });
+  expect(1920 * wide.k).toBeCloseTo(900);
+  expect(1080 * wide.k + 2 * wide.y).toBeCloseTo(600);
+  expect(fitSlide({ w: 0, h: 0 }, { w: 300, h: 300 }).k).toBe(0);
 });
