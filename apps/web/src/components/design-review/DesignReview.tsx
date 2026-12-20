@@ -795,7 +795,6 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
             )
           ) : null}
           {comparing && older && (
-            // biome-ignore lint/a11y/useSemanticElements: a slider that is two pictures and a handle, not an input.
             <div
               className="dr-compare"
               role="slider"
