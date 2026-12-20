@@ -4,6 +4,7 @@ import { useApi } from "../api/context";
 import type {
   DesignEditInput,
   PersonWorkInput,
+  ReviewGuide,
   ReviewPostPatch,
   VideoReviewDecision,
   VideoReviewNoteInput,
@@ -141,6 +142,13 @@ export const useSaveDesign = (orgId: string, reviewId: string) =>
     const save = reviewsOf(api).saveDesign;
     if (!save) throw new Error("This server has no design review");
     return save(orgId, reviewId, input);
+  });
+
+export const useSaveGuides = (orgId: string, reviewId: string) =>
+  useReviewChange(orgId, reviewId, (api, guides: ReviewGuide[]) => {
+    const save = reviewsOf(api).saveGuides;
+    if (!save) throw new Error("This server has no design review");
+    return save(orgId, reviewId, guides);
   });
 
 // ---------- an editor's delivery from a task (docs/adr/doug-0012-editor-delivery.md) ----------

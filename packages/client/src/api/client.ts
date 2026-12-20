@@ -59,6 +59,7 @@ import type {
 import type {
   DesignEditInput,
   PersonWorkInput,
+  ReviewGuide,
   ReviewPost,
   ReviewPostPatch,
   ReviewWhatsAppTarget,
@@ -3686,6 +3687,8 @@ export interface ApiClient {
     source?(orgId: string, reviewId: string, version: number): Promise<string>;
     /** Saves a design piece edited by hand as its next version. */
     saveDesign?(orgId: string, reviewId: string, input: DesignEditInput): Promise<VideoReviewSummary>;
+    /** Keeps the reviewer's straight guides on the review (no new version). */
+    saveGuides?(orgId: string, reviewId: string, guides: ReviewGuide[]): Promise<{ guides: ReviewGuide[] }>;
     /** The review sent from a task, if any (docs/adr/doug-0012-editor-delivery.md). */
     taskVideo?(orgId: string, issueId: string): Promise<{ reviewId: string | null; reviewIds?: string[] }>;
     /** Sends the video a person edited for a task (a file already uploaded to the task's conversation). */

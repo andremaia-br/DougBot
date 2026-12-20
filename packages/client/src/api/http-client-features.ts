@@ -52,6 +52,7 @@ import type {
   VaultOverview,
 } from "../vault/types";
 import type {
+  ReviewGuide,
   ReviewPost,
   ReviewWhatsAppTarget,
   VideoReview,
@@ -1474,6 +1475,11 @@ export function createFeatureApis({ request, files, base, nullOn, fetch: fetchIm
         (await files.blob(`${org(orgId)}/video-reviews/${enc(reviewId)}/versions/${version}/source`)).text(),
       saveDesign: (orgId, reviewId, input) =>
         request<VideoReviewSummary>(`${org(orgId)}/video-reviews/${enc(reviewId)}/design`, { json: input }),
+      saveGuides: (orgId, reviewId, guides) =>
+        request<{ guides: ReviewGuide[] }>(`${org(orgId)}/video-reviews/${enc(reviewId)}/guides`, {
+          method: "PUT",
+          json: { guides },
+        }),
       taskVideo: (orgId, issueId) =>
         request<{ reviewId: string | null; reviewIds?: string[] }>(
           `${org(orgId)}/issues/${enc(issueId)}/video-delivery`,

@@ -654,6 +654,8 @@ export const EXTRA_COLUMNS = [
   `ALTER TABLE "video_review_versions" ADD COLUMN IF NOT EXISTS "source_artifact_id" uuid`,
   `ALTER TABLE "video_review_versions" ADD COLUMN IF NOT EXISTS "edited_by" text`,
   `ALTER TABLE "video_review_notes" ADD COLUMN IF NOT EXISTS "page" integer`,
+  // The reviewer's straight guides over a design piece's slides (docs/adr/doug-0010-design-review.md §10).
+  `ALTER TABLE "video_reviews" ADD COLUMN IF NOT EXISTS "guides_json" jsonb NOT NULL DEFAULT '[]'::jsonb`,
   // What follows an approval of a design piece at the approval portal (docs/adr/doug-0010-design-review.md §8).
   `ALTER TABLE "video_reviews" ADD COLUMN IF NOT EXISTS "portal_client" text`,
   `ALTER TABLE "video_reviews" ADD COLUMN IF NOT EXISTS "portal_card" text`,

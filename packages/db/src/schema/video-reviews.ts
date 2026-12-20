@@ -47,6 +47,8 @@ export const videoReviews = pgTable(
     brief: text().notNull().default(""),
     /** Where the work comes from and goes: the task, the footage, the delivery. */
     links: jsonb().$type<VideoReviewLink[]>().notNull().default([]),
+    /** The reviewer's straight guides over a design piece's slides (`ReviewGuide`); [] for a video or none drawn. */
+    guidesJson: jsonb().$type<ReviewGuide[]>().notNull().default([]),
     status: text().$type<VideoReviewStatus>().notNull().default("in_review"),
     /** Why a review was archived on its own (`files_removed` when every file of its latest version left the Drive). */
     archivedReason: text(),
@@ -101,6 +103,18 @@ export type ReviewMedium = "video" | "design";
 /** One slide of a design version: a picture file (an artifact), in order. */
 export interface DesignPage {
   artifactId: string;
+}
+/**
+ * A straight guide a reviewer drew over a slide of a design piece (horizontal, vertical or slanted), in fractions of the
+ * slide (0 to 1), so it holds at any size of screen. Kept on the review, not on a version.
+ */
+export interface ReviewGuide {
+  slide: number;
+  kind: "h" | "v" | "diag";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
 }
 export interface VideoReviewLink {
   label: string;
