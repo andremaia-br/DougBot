@@ -242,3 +242,56 @@ test("approving with unsent comments asks for confirmation first", async () => {
   await settle(4);
   expect(calls).toEqual(["decide:approve"]);
 });
+
+/* Looking closer (nothing saved): thirds, the magnifier, a point's colour and a pen over the slide. */
+
+test("the thirds grid shows and hides over the slide", async () => {
+  await go(review());
+  const main = screen().getByRole("main");
+  expect(main.querySelector(".dr-thirds")).toBeNull();
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Terços" })));
+  expect(main.querySelector(".dr-thirds")).toBeTruthy();
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Terços" })));
+  expect(main.querySelector(".dr-thirds")).toBeNull();
+});
+
+test("the pen draws on the slide, undoes the last stroke and clears; the slide's note tap is not used meanwhile", async () => {
+  const calls = await go(review({ notes: [] }));
+  const main = screen().getByRole("main");
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Desenhar por cima" })));
+  const layer = main.querySelector(".dr-inspect") as HTMLElement;
+  expect(layer.getAttribute("data-tool")).toBe("draw");
+  const stroke = async (x: number) => {
+    await act(async () => {
+      fireEvent.pointerDown(layer, { clientX: x, clientY: 5, pointerId: 1 });
+      fireEvent.pointerMove(layer, { clientX: x + 4, clientY: 9, pointerId: 1 });
+      fireEvent.pointerUp(layer, { clientX: x + 4, clientY: 9, pointerId: 1 });
+    });
+  };
+  await stroke(10);
+  await stroke(30);
+  expect(main.querySelectorAll(".dr-inspect__ink path").length).toBe(2);
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Desfazer traço" })));
+  expect(main.querySelectorAll(".dr-inspect__ink path").length).toBe(1);
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Limpar desenho" })));
+  expect(main.querySelectorAll(".dr-inspect__ink path").length).toBe(0);
+  expect(calls).toEqual([]);
+  // Turning the tool off gives the slide back to notes.
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Desenhar por cima" })));
+  expect(main.querySelector(".dr-inspect")).toBeNull();
+});
+
+test("the point colour says so when the picture cannot be read; the magnifier follows the pointer", async () => {
+  await go(review());
+  const main = screen().getByRole("main");
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Cor do ponto" })));
+  const layer = main.querySelector(".dr-inspect") as HTMLElement;
+  await act(async () => fireEvent.pointerDown(layer, { clientX: 20, clientY: 20, pointerId: 1 }));
+  // No decoded pixels in the test DOM: it must not invent a colour.
+  expect(within(main).getByRole("alert").textContent).toBe("Esta imagem não permite ler as cores.");
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Lupa" })));
+  await act(async () =>
+    fireEvent.pointerMove(main.querySelector(".dr-inspect") as HTMLElement, { clientX: 20, clientY: 20 }),
+  );
+  expect((main.querySelector(".dr-inspect") as HTMLElement).getAttribute("data-tool")).toBe("loupe");
+});
