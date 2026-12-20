@@ -54,7 +54,7 @@ import { useNoteRecorder } from "@/components/video-review/recorder";
 import { SendNextVersion } from "@/components/video-review/SendWork";
 import type { ReviewWords } from "@/components/video-review/words";
 import { useToast } from "@/lib/toast";
-import { colorAt, InspectLayer, type InspectTool } from "./InspectLayer";
+import { colorAt, colorAtOriginal, InspectLayer, type InspectTool } from "./InspectLayer";
 import { LayerPanel } from "./LayerPanel";
 import { MarksSvg, paintMarkup } from "./Marks";
 import "./design-review.css";
@@ -234,6 +234,8 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const [thirds, setThirds] = useState(false);
   const [inspect, setInspect] = useState<InspectTool>("");
   const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
+  // The marking tools' place, above the slide rather than over it: every point of the slide stays reachable.
+  const [dockEl, setDockEl] = useState<HTMLDivElement | null>(null);
   // What was drawn on each slide (`version:slide`) and not yet on a note: the next note there takes it along.
   const [marks, setMarks] = useState<Record<string, ReviewMark[]>>({});
   const [preparing, setPreparing] = useState(false);
@@ -445,7 +447,12 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
     v: number,
   ): Promise<{ markup?: ReviewMarkupInput; color?: string; taken: ReviewMark[] }> => {
     const img = live ? null : (boardEl?.querySelector<HTMLImageElement>("img.dr-picture") ?? null);
-    const color = (img && at.page === slide && colorAt(img, at.x, at.y)) || undefined;
+    // Read from the slide's original: the one on screen may be a lossy preview, a shade off the designer's colour.
+    const color =
+      (img &&
+        at.page === slide &&
+        ((await colorAtOriginal(pageUrl(v, at.page), at.x, at.y)) ?? colorAt(img, at.x, at.y))) ||
+      undefined;
     const taken = marksOf(v, at.page);
     if (taken.length === 0) return { color, taken };
     const picture = pages[at.page - 1] && !(shown?.missingPages ?? []).includes(at.page);
@@ -793,6 +800,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
         <p className="vr-muted dr-hint">{editTitle}</p>
       )}
 
+      <div className="dr-inspect-dock" ref={setDockEl} />
       <div className="dr-canvas" ref={setBox} data-zoomed={zoom > 1 || undefined}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop zone for photos; the note box's Attach does the same. */}
         <div
@@ -921,6 +929,8 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
               board={boardEl}
               marks={slideMarks}
               onMarks={(next) => setMarks((all) => ({ ...all, [slideKey]: next }))}
+              original={live ? undefined : pageUrl(version, slide)}
+              dock={dockEl}
               onComment={([x, y]) => {
                 if (!open) return;
                 setActiveNote(null);
