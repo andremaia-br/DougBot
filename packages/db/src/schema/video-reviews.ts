@@ -129,6 +129,27 @@ export type VideoReviewAttachment =
   | { type: "file"; artifactId: string; name: string; media: "image" | "video" | "audio" | "other" }
   | { type: "link"; url: string; label: string };
 
+/** A marking pen's colour, by name (the apps draw each with its own hex; docs/adr/doug-0010-design-review.md). */
+export type ReviewMarkColor = "red" | "yellow" | "green" | "blue";
+/** A point of a slide, as fractions (0–1) of its width and height. */
+export type ReviewMarkPoint = [number, number];
+/** One thing a reviewer drew on a slide: a dot, a free stroke, or an arrow, a rectangle or an ellipse between two points. */
+export type ReviewMark =
+  | { shape: "dot"; color: ReviewMarkColor; at: ReviewMarkPoint }
+  | { shape: "free"; color: ReviewMarkColor; points: ReviewMarkPoint[] }
+  | { shape: "arrow" | "rect" | "ellipse"; color: ReviewMarkColor; from: ReviewMarkPoint; to: ReviewMarkPoint };
+/**
+ * What a reviewer drew with a note on a slide (doug-0010, addendum 2026-12-20): the marks themselves, and the two
+ * pictures the page made of them, files of the review's conversation the agent brings with `import_file`: the whole
+ * slide with the drawing, and the marked area with room around it (`area`, fractions of the slide).
+ */
+export interface ReviewMarkup {
+  marks: ReviewMark[];
+  full: string | null;
+  crop: string | null;
+  area: { x: number; y: number; w: number; h: number } | null;
+}
+
 /** One version of a reviewed video: a file of the Drive or a conversation (an artifact). */
 export const videoReviewVersions = pgTable(
   "video_review_versions",
@@ -245,6 +266,10 @@ export const videoReviewNotes = pgTable(
     body: text().notNull(),
     /** What the reviewer handed over with the note: files of the conversation (a photo, a clip) and links (B-roll). */
     attachments: jsonb().$type<VideoReviewAttachment[]>().notNull().default([]),
+    /** What the reviewer drew on the slide with the note, and its pictures; null: nothing drawn. */
+    markup: jsonb().$type<ReviewMarkup>(),
+    /** The colour of the slide where the note points (`#RRGGBB`), as the page read it; null: not read. */
+    color: text(),
     voice: boolean().notNull().default(false),
     authorUserId: text().references(() => users.id, { onDelete: "set null" }),
     /** Who wrote it when not a member: the client at the portal ("Cliente (acme)"). */

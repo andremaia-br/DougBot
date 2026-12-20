@@ -1,5 +1,7 @@
 import {
   DESIGN_REVIEW_NOTE_KINDS,
+  type ReviewMark,
+  type ReviewMarkupInput,
   useAddReviewNote,
   useAddVoiceReviewNote,
   useDecideVideoReview,
@@ -52,7 +54,9 @@ import { useNoteRecorder } from "@/components/video-review/recorder";
 import { SendNextVersion } from "@/components/video-review/SendWork";
 import type { ReviewWords } from "@/components/video-review/words";
 import { useToast } from "@/lib/toast";
+import { colorAt, InspectLayer, type InspectTool } from "./InspectLayer";
 import { LayerPanel } from "./LayerPanel";
+import { MarksSvg, paintMarkup } from "./Marks";
 import "./design-review.css";
 
 /*
@@ -161,6 +165,17 @@ function NoteRow({
         {note.kind && <span className="vr-note__kind">{w.kinds[note.kind]}</span>}
         {note.body && <span className="vr-note__body">{note.body}</span>}
         <NoteAttachments items={note.attachments} w={w} />
+        {(note.color || (note.markup?.marks.length ?? 0) > 0) && (
+          <span className="dr-note__marks">
+            {note.color && (
+              <span className="dr-note__color">
+                <span className="dr-inspect__swatch" style={{ background: note.color }} aria-hidden="true" />
+                {w.design.pointColor(note.color)}
+              </span>
+            )}
+            {(note.markup?.marks.length ?? 0) > 0 && <span>{w.design.markSaved}</span>}
+          </span>
+        )}
         <span className="vr-note__meta">
           {[note.author?.name, note.voice ? w.voice : "", note.sent ? w.sent : ""].filter(Boolean).join(" · ")}
         </span>
@@ -215,6 +230,13 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const [frameSlides, setFrameSlides] = useState(0);
   const [colors, setColors] = useState<string[]>([]);
   const [layers, setLayers] = useState<FrameLayer[]>([]);
+  // Looking closer (nothing saved): thirds over the slide, and one of magnifier, a point's colour or a pen.
+  const [thirds, setThirds] = useState(false);
+  const [inspect, setInspect] = useState<InspectTool>("");
+  const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
+  // What was drawn on each slide (`version:slide`) and not yet on a note: the next note there takes it along.
+  const [marks, setMarks] = useState<Record<string, ReviewMark[]>>({});
+  const [preparing, setPreparing] = useState(false);
   const [selected, setSelected] = useState<LayerInfo | null>(null);
   const [selectedCount, setSelectedCount] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -408,22 +430,67 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
     setDraftText("");
     draftFiles.clear();
   };
-  const draftReady = !draftFiles.busy && (draftText.trim() !== "" || draftFiles.count > 0);
+  const draftReady = !draftFiles.busy && !preparing && (draftText.trim() !== "" || draftFiles.count > 0);
+  const marksOf = (v: number, page: number) => marks[`${v}:${page}`] ?? [];
+  const forgetMarks = (key: string, taken: ReviewMark[]) =>
+    // Only what went with the note: anything drawn meanwhile stays for the next one.
+    setMarks((all) => ({ ...all, [key]: (all[key] ?? []).filter((m) => !taken.includes(m)) }));
+  /**
+   * What a note at a point of a slide carries besides its words (doug-0010, addendum 2026-12-20): the slide's colour
+   * there, and the marks drawn on that slide with two pictures of them (the whole slide drawn on, and the marked area
+   * with room), uploaded to the review's conversation like attachments. A picture that can't be made leaves the marks.
+   */
+  const extrasFor = async (
+    at: Draft,
+    v: number,
+  ): Promise<{ markup?: ReviewMarkupInput; color?: string; taken: ReviewMark[] }> => {
+    const img = live ? null : (boardEl?.querySelector<HTMLImageElement>("img.dr-picture") ?? null);
+    const color = (img && at.page === slide && colorAt(img, at.x, at.y)) || undefined;
+    const taken = marksOf(v, at.page);
+    if (taken.length === 0) return { color, taken };
+    const picture = pages[at.page - 1] && !(shown?.missingPages ?? []).includes(at.page);
+    if (!picture || live || !api.artifacts) return { color, markup: { marks: taken }, taken };
+    try {
+      const painted = await paintMarkup(pageUrl(v, at.page), taken, [at.x, at.y]);
+      const name = `${review.title} V${v} lamina ${at.page}`.replace(/[^\p{L}\p{N} _-]+/gu, "").slice(0, 80);
+      const place = { channelId: review.channelId, threadId: review.threadId, reviewId: review.id };
+      const [full, crop] = await Promise.all([
+        api.artifacts.upload(org.id, new File([painted.full], `${name} desenho.png`, { type: "image/png" }), place),
+        api.artifacts.upload(org.id, new File([painted.crop], `${name} recorte.png`, { type: "image/png" }), place),
+      ]);
+      return { color, markup: { marks: taken, full: full.id, crop: crop.id, area: painted.area }, taken };
+    } catch {
+      return { color, markup: { marks: taken }, taken };
+    }
+  };
+  const submitDraft = async (at: Draft, then?: () => void) => {
+    const payload = {
+      version,
+      atMs: null,
+      page: at.page,
+      kind: at.kind,
+      x: at.x,
+      y: at.y,
+      attachments: draftFiles.inputs,
+      body: draftText.trim(),
+    };
+    const key = `${version}:${at.page}`;
+    setPreparing(true);
+    const { taken, ...extras } = await extrasFor(at, version).finally(() => setPreparing(false));
+    addNote.mutate(
+      { ...payload, ...extras },
+      {
+        onSuccess: () => {
+          forgetMarks(key, taken);
+          then?.();
+        },
+        onError: failed,
+      },
+    );
+  };
   const saveDraft = () => {
     if (!draft || !draftReady) return;
-    addNote.mutate(
-      {
-        version,
-        atMs: null,
-        page: draft.page,
-        kind: draft.kind,
-        x: draft.x,
-        y: draft.y,
-        attachments: draftFiles.inputs,
-        body: draftText.trim(),
-      },
-      { onSuccess: closeDraft, onError: failed },
-    );
+    void submitDraft(draft, closeDraft);
   };
   // A typed draft is saved when leaving it (Esc, slide or version switch, mode toggle) so comments aren't lost silently.
   const leftAt = useRef(0);
@@ -431,18 +498,9 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
     if (draft && draftReady && !addNote.isPending) {
       if (Date.now() - leftAt.current < 800) return;
       leftAt.current = Date.now();
-      const payload = {
-        version,
-        atMs: null,
-        page: draft.page,
-        kind: draft.kind,
-        x: draft.x,
-        y: draft.y,
-        attachments: draftFiles.inputs,
-        body: draftText.trim(),
-      };
+      const at = draft;
+      void submitDraft(at);
       closeDraft();
-      addNote.mutate(payload, { onError: failed });
     } else closeDraft();
   };
   const wholeReady = !wholeFiles.busy && (wholeText.trim() !== "" || wholeFiles.count > 0);
@@ -492,27 +550,38 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
         return;
       }
       const at = voiceFor.current === "draft" ? draft : null;
-      addVoice.mutate(
-        {
-          file: blob,
-          fileName,
-          version,
-          atMs: null,
-          page: at?.page ?? null,
-          kind: at?.kind ?? null,
-          x: at?.x ?? null,
-          y: at?.y ?? null,
-          attachments: at ? draftFiles.inputs : wholeFiles.inputs,
-          language,
-        },
-        {
-          onSuccess: () => {
-            if (at) closeDraft();
-            else wholeFiles.clear();
+      const attachments = at ? draftFiles.inputs : wholeFiles.inputs;
+      const v = version;
+      void (async () => {
+        if (at) setPreparing(true);
+        const { taken, ...extras } = at
+          ? await extrasFor(at, v).finally(() => setPreparing(false))
+          : { taken: [] as ReviewMark[] };
+        addVoice.mutate(
+          {
+            file: blob,
+            fileName,
+            version: v,
+            atMs: null,
+            page: at?.page ?? null,
+            kind: at?.kind ?? null,
+            x: at?.x ?? null,
+            y: at?.y ?? null,
+            attachments,
+            ...extras,
+            language,
           },
-          onError: voiceFailed,
-        },
-      );
+          {
+            onSuccess: () => {
+              if (at) {
+                forgetMarks(`${v}:${at.page}`, taken);
+                closeDraft();
+              } else wholeFiles.clear();
+            },
+            onError: voiceFailed,
+          },
+        );
+      })();
     },
     () => toast.show(w.micBlocked, "error"),
     (words) => toast.show(words, "error"),
@@ -630,6 +699,12 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const slideNotes = (n: number) => notes.filter((x) => x.page === n && !x.sent).length;
   const editTitle = !shown?.source ? d.noSource : !open ? d.editClosed : undefined;
 
+  const slideMarks = marks[slideKey] ?? [];
+  // A saved note's drawing shows again when the note is picked.
+  const activeMarks =
+    notes.find((n) => n.id === activeNote && n.page === slide && (n.markup?.marks.length ?? 0) > 0)?.markup?.marks ??
+    [];
+
   const pins = [
     ...notes
       .filter((n) => n.page === slide && n.x !== null && n.y !== null)
@@ -685,6 +760,34 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
           onValueChange={(v) => setZoom(Number(v))}
           options={ZOOMS.map((z) => ({ value: String(z), label: z === 1 ? d.fit : `${z * 100}%` }))}
         />
+        <div className="dr-bar__group" title={d.inspect}>
+          <Button
+            size="sm"
+            variant={thirds ? "primary" : "ghost"}
+            aria-pressed={thirds}
+            onClick={() => setThirds(!thirds)}
+          >
+            {d.thirds}
+          </Button>
+          {mode === "comment" &&
+            !slideRemoved &&
+            (["loupe", "color", "draw"] as const).map((t) => (
+              <Button
+                key={t}
+                size="sm"
+                variant={inspect === t ? "primary" : "ghost"}
+                aria-pressed={inspect === t}
+                disabled={t !== "draw" && live}
+                onClick={() => {
+                  // Marking goes with the note being written: it stays open.
+                  if (t !== "draw") leaveDraft();
+                  setInspect(inspect === t ? "" : t);
+                }}
+              >
+                {t === "loupe" ? d.loupe : t === "color" ? d.pickColor : d.draw}
+              </Button>
+            ))}
+        </div>
       </div>
       {mode === "comment" && !canEdit && editTitle && shown && !review.sender && (
         <p className="vr-muted dr-hint">{editTitle}</p>
@@ -694,6 +797,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop zone for photos; the note box's Attach does the same. */}
         <div
           className="dr-board"
+          ref={setBoardEl}
           style={{ width: size.w * k, height: size.h * k }}
           data-mode={mode}
           onDragOver={(e) => {
@@ -803,6 +907,27 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
               ))}
             </div>
           )}
+          {thirds && <div className="dr-thirds" aria-hidden="true" />}
+          {mode === "comment" && !slideRemoved && activeMarks.length > 0 && (
+            <MarksSvg marks={activeMarks} w={size.w * k} h={size.h * k} faded />
+          )}
+          {mode === "comment" && !slideRemoved && slideMarks.length > 0 && (
+            <MarksSvg marks={slideMarks} w={size.w * k} h={size.h * k} className="dr-marks dr-marks--open" />
+          )}
+          {mode === "comment" && inspect && !slideRemoved && (
+            <InspectLayer
+              tool={inspect}
+              w={d}
+              board={boardEl}
+              marks={slideMarks}
+              onMarks={(next) => setMarks((all) => ({ ...all, [slideKey]: next }))}
+              onComment={([x, y]) => {
+                if (!open) return;
+                setActiveNote(null);
+                if (!draft) setDraft({ page: slide, x, y, kind: null });
+              }}
+            />
+          )}
           {dropping && (
             <div className="vr-dropzone" aria-hidden="true">
               <Icon name="attach" />
@@ -822,6 +947,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
               <div className="vr-pop__head">
                 <span className="vr-pop__time">{d.slideShort(draft.page)}</span>
               </div>
+              {marksOf(version, draft.page).length > 0 && <p className="vr-muted dr-pop__marks">{d.markGoes}</p>}
               <fieldset className="vr-kinds" aria-label={w.kindLabel}>
                 {DESIGN_REVIEW_NOTE_KINDS.map((kind) => (
                   <button
@@ -876,7 +1002,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                   size="sm"
                   variant="primary"
                   disabled={!draftReady}
-                  loading={addNote.isPending || draftFiles.busy}
+                  loading={addNote.isPending || draftFiles.busy || preparing}
                   onClick={saveDraft}
                 >
                   {w.save}

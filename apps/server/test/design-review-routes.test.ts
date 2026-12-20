@@ -76,6 +76,71 @@ test("a person reads the slides and the page, notes a slide's point and saves an
   expect((await stranger(`${base}/versions/1/pages/1`)).status).toBe(401);
 });
 
+test("a note on a slide's point carries what was drawn, its two pictures and the colour there", async () => {
+  t = await createTestServer();
+  const b = browser(t);
+  await signUp(b, "ana@example.com");
+  const { orgId, channelId, agentId } = await seedOrg(b);
+  const deps = t.engine.videoReviews;
+  const actor = { type: "agent" as const, agentId, channelId, runId: null };
+  const picture = (name: string) =>
+    createFileArtifact(deps.artifacts, actor, orgId, {
+      title: name,
+      name,
+      bytes: PNG,
+      contentType: "image/png",
+      channelId,
+    });
+  const slide = await picture("01.png");
+  const { review } = await sendDesignForReview(
+    deps,
+    { orgId, agentId, runId: crypto.randomUUID(), channelId, threadRootId: "", triggerMessageId: "" },
+    { pages: [slide.id], title: "Post" },
+  );
+  const base = `/api/app/organizations/${orgId}/video-reviews/${review.id}`;
+  const full = await picture("desenho.png");
+  const crop = await picture("recorte.png");
+  const arrow = { shape: "arrow", color: "red", from: [0.1, 0.2], to: [0.4, 0.5] };
+
+  const note = await b(`${base}/notes`, {
+    json: {
+      version: 1,
+      atMs: null,
+      page: 1,
+      x: 0.4,
+      y: 0.5,
+      body: "logo aqui",
+      color: "#a1b2c3",
+      markup: { marks: [arrow], full: full.id, crop: crop.id, area: { x: 0, y: 0.1, w: 0.6, h: 0.5 } },
+    },
+  });
+  expect(note.status).toBe(200);
+  expect(await note.json()).toMatchObject({
+    color: "#A1B2C3",
+    markup: { marks: [arrow], full: full.id, crop: crop.id, area: { x: 0, y: 0.1, w: 0.6, h: 0.5 } },
+  });
+  const read = (await (await b(base)).json()) as { notes: { markup: unknown; color: string | null }[] };
+  expect(read.notes[0]).toMatchObject({ color: "#A1B2C3", markup: { full: full.id } });
+
+  // A shape or colour the apps don't draw is refused at the door.
+  const odd = await b(`${base}/notes`, {
+    json: {
+      version: 1,
+      atMs: null,
+      page: 1,
+      x: 0.4,
+      y: 0.5,
+      body: "x",
+      markup: { marks: [{ ...arrow, color: "pink" }] },
+    },
+  });
+  expect(odd.status).toBe(400);
+  const notHex = await b(`${base}/notes`, {
+    json: { version: 1, atMs: null, page: 1, x: 0.4, y: 0.5, body: "x", color: "vermelho" },
+  });
+  expect(notHex.status).toBe(400);
+});
+
 test("a piece shows as its post: its slides counted, the Gestão client's name and Instagram handle as the profile", async () => {
   t = await createTestServer();
   const b = browser(t);

@@ -85,6 +85,7 @@ const go = async (r: VideoReview) => {
     saveDesign: async () => r,
     addNote: async (_o, _r, input) => {
       calls.push(`note:${input.page}:${input.body}`);
+      if (input.markup) calls.push(`markup:${JSON.stringify(input.markup)}`);
       return note({
         body: input.body,
         page: input.page ?? null,
@@ -241,4 +242,139 @@ test("approving with unsent comments asks for confirmation first", async () => {
   await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Aprovar mesmo assim" })));
   await settle(4);
   expect(calls).toEqual(["decide:approve"]);
+});
+
+/* Looking closer (nothing saved): thirds, the magnifier, a point's colour and a pen over the slide. */
+
+test("the thirds grid shows and hides over the slide", async () => {
+  await go(review());
+  const main = screen().getByRole("main");
+  expect(main.querySelector(".dr-thirds")).toBeNull();
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Terços" })));
+  expect(main.querySelector(".dr-thirds")).toBeTruthy();
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Terços" })));
+  expect(main.querySelector(".dr-thirds")).toBeNull();
+});
+
+/** The marking layer, measured as a 100×100 box (the test DOM lays nothing out). */
+const markLayer = (main: HTMLElement) => {
+  const layer = main.querySelector(".dr-inspect") as HTMLElement;
+  layer.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100, x: 0, y: 0, toJSON() {} }) as DOMRect;
+  return layer;
+};
+const gesture = async (layer: HTMLElement, from: [number, number], to: [number, number]) => {
+  await act(async () => {
+    fireEvent.pointerDown(layer, { clientX: from[0], clientY: from[1], pointerId: 1 });
+    fireEvent.pointerMove(layer, { clientX: (from[0] + to[0]) / 2, clientY: (from[1] + to[1]) / 2, pointerId: 1 });
+    fireEvent.pointerMove(layer, { clientX: to[0], clientY: to[1], pointerId: 1 });
+    fireEvent.pointerUp(layer, { clientX: to[0], clientY: to[1], pointerId: 1 });
+  });
+};
+const shapesOn = (main: HTMLElement) =>
+  [...main.querySelectorAll(".dr-marks--open [data-shape]")].map((s) => s.getAttribute("data-shape"));
+
+test("marking: each shape in the colour picked, undo and clear; the slide's note tap is not used meanwhile", async () => {
+  const calls = await go(review({ notes: [] }));
+  const main = screen().getByRole("main");
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Marcar" })));
+  const layer = markLayer(main);
+  expect(layer.getAttribute("data-tool")).toBe("draw");
+  const tools = within(main.querySelector(".dr-inspect__tip") as HTMLElement);
+  // The arrow and red are where it starts.
+  expect(tools.getByRole("button", { name: "Seta" }).getAttribute("aria-pressed")).toBe("true");
+  expect(tools.getByRole("button", { name: "Vermelho" }).getAttribute("aria-pressed")).toBe("true");
+  await gesture(layer, [10, 10], [40, 50]);
+  for (const name of ["Retângulo", "Círculo", "Traço livre", "Ponto"]) {
+    await act(async () => fireEvent.click(tools.getByRole("button", { name })));
+    await gesture(layer, [20, 20], [60, 70]);
+  }
+  expect(shapesOn(main)).toEqual(["arrow", "rect", "ellipse", "free", "dot"]);
+  await act(async () => fireEvent.click(tools.getByRole("button", { name: "Azul" })));
+  await gesture(layer, [5, 5], [5, 5]);
+  const dots = main.querySelectorAll(".dr-marks--open circle");
+  expect((dots[dots.length - 1] as Element).getAttribute("fill")).toBe("#0A84FF");
+  // A click with a shape that needs a drag draws nothing.
+  await act(async () => fireEvent.click(tools.getByRole("button", { name: "Seta" })));
+  await gesture(layer, [30, 30], [30, 30]);
+  expect(shapesOn(main).length).toBe(6);
+  await act(async () => fireEvent.click(tools.getByRole("button", { name: "Desfazer" })));
+  expect(shapesOn(main).length).toBe(5);
+  await act(async () => fireEvent.click(tools.getByRole("button", { name: "Limpar" })));
+  expect(shapesOn(main)).toEqual([]);
+  expect(calls).toEqual([]);
+  // Turning the tool off gives the slide back to notes.
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Marcar" })));
+  expect(main.querySelector(".dr-inspect")).toBeNull();
+});
+
+test("Comentar opens a note at the arrow's tip and the drawing goes with it, then leaves the slide", async () => {
+  const calls = await go(review({ notes: [] }));
+  const main = screen().getByRole("main");
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Marcar" })));
+  const layer = markLayer(main);
+  await gesture(layer, [10, 20], [40, 60]);
+  const tools = within(main.querySelector(".dr-inspect__tip") as HTMLElement);
+  await act(async () => fireEvent.click(tools.getByRole("button", { name: "Comentar" })));
+  await settle(2);
+  const pop = main.querySelector(".dr-pop") as HTMLElement;
+  expect(within(pop).getByText("O desenho vai junto com esta nota.")).toBeTruthy();
+  const pin = main.querySelector(".dr-pin[data-draft]") as HTMLElement;
+  expect(pin.style.left).toBe("40%");
+  expect(pin.style.top).toBe("60%");
+  await act(async () =>
+    fireEvent.change(within(pop).getByPlaceholderText("O que muda aqui?"), { target: { value: "logo aqui" } }),
+  );
+  await act(async () => fireEvent.click(within(pop).getByRole("button", { name: "Salvar" })));
+  await settle(6);
+  expect(calls[0]).toBe("note:1:logo aqui");
+  // The test DOM decodes no picture: the marks go alone, and nothing is made up for the pictures or the colour.
+  expect(JSON.parse((calls[1] as string).slice("markup:".length))).toEqual({
+    marks: [{ shape: "arrow", color: "red", from: [0.1, 0.2], to: [0.4, 0.6] }],
+  });
+  expect(shapesOn(main)).toEqual([]);
+});
+
+test("a saved note's drawing and colour show in the list, and on the slide when it is picked", async () => {
+  await go(
+    review({
+      notes: [
+        note({
+          page: 1,
+          x: 0.4,
+          y: 0.6,
+          body: "logo aqui",
+          color: "#1A2B3C",
+          markup: {
+            marks: [{ shape: "rect", color: "green", from: [0.1, 0.1], to: [0.5, 0.5] }],
+            full: null,
+            crop: null,
+            area: null,
+          },
+        }),
+      ],
+    }),
+  );
+  const main = screen().getByRole("main");
+  expect(within(main).getByText("Cor no ponto #1A2B3C")).toBeTruthy();
+  expect(within(main).getByText("Com desenho")).toBeTruthy();
+  expect(main.querySelector(".dr-marks[data-faded]")).toBeNull();
+  await act(async () => fireEvent.click(main.querySelector(".dr-pin--row") as HTMLElement));
+  await settle(2);
+  expect(main.querySelector(".dr-marks[data-faded] [data-shape='rect']")).toBeTruthy();
+});
+
+test("the point colour says so when the picture cannot be read; the magnifier follows the pointer", async () => {
+  await go(review());
+  const main = screen().getByRole("main");
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Cor do ponto" })));
+  const layer = main.querySelector(".dr-inspect") as HTMLElement;
+  await act(async () => fireEvent.pointerDown(layer, { clientX: 20, clientY: 20, pointerId: 1 }));
+  // No decoded pixels in the test DOM: it must not invent a colour.
+  expect(within(main).getByRole("alert").textContent).toBe("Esta imagem não permite ler as cores.");
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Lupa" })));
+  await act(async () =>
+    fireEvent.pointerMove(main.querySelector(".dr-inspect") as HTMLElement, { clientX: 20, clientY: 20 }),
+  );
+  expect((main.querySelector(".dr-inspect") as HTMLElement).getAttribute("data-tool")).toBe("loupe");
 });

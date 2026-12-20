@@ -144,3 +144,29 @@ by hand in the editor could be lost in the rewrite. The server's browser that ch
    through `sendDesignForReview` with the check it already made (`checked`).
 4. **Offered where it works.** The tool is offered only where the server's browser can work on pages
    (`ServerBrowser.pageWork`), beside `send_design_for_review`, which stays for a new layout or a new piece.
+
+## Addendum 2026-12-20: what a reviewer draws goes with the note, and the colour where it points
+
+The slide's look-closer tools (thirds, magnifier, a point's colour, a pen) kept nothing: what a reviewer drew to show
+what they meant stayed on their screen, and the agent read a note as words and a point in percent only.
+
+1. **Marking tools.** "Marcar" on the slide's bar draws a dot, a free stroke, an arrow, a rectangle or a circle, in
+   four colours (red, yellow, green, blue), with undo and clear (`apps/web/src/components/design-review/InspectLayer.tsx`;
+   shapes, colours and geometry in `packages/client/src/video-reviews/markup.ts`). What is drawn on a slide waits on the
+   page, per version and slide, until the next note on that slide takes it; "Comentar" opens that note at the last
+   mark (the arrow's tip, a shape's middle, a stroke's end). A note picked in the list shows its drawing again.
+2. **Kept on the note.** `video_review_notes.markup` (jsonb, made by `EXTRA_COLUMNS`) holds the marks, as fractions of
+   the slide, and two pictures the page makes of them before saving: the whole slide with the drawing painted on it and
+   the marked area (with the note's point) cut out with room around it, 8% of the slide's larger side on every side and
+   never less than a quarter of it (`cropArea`). They are uploaded to the review's conversation like a note's
+   attachments, so they are checked the same way (`cleanMarkup` in `packages/engine/src/review-markup.ts`) and the agent
+   brings them with `import_file`. Shapes and colours are a closed list, a stroke at most 400 points and a note at most
+   40 marks. A picture the page can't make (a version made by hand has no slide pictures; a slide the browser won't
+   read) leaves the marks alone: the agent still reads them in words.
+3. **The colour where it points.** `video_review_notes.color` is the slide's colour at the note's point, read by the
+   page from the slide's picture when it is shown (`#RRGGBB`; null when it can't be read).
+4. **What the agent reads.** Under each note of a decision, and in `read_review`: the colour, every mark in words with
+   its points in percent, and the two pictures' ids with what each is (`markupLines`). People read the colour and how
+   many marks (`markupShown`), never ids.
+
+The drawing is the reviewer's way of pointing, not a proposed edit: nothing here changes the piece or its layers.

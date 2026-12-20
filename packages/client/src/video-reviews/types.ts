@@ -81,6 +81,10 @@ export interface VideoReviewNote {
   body: string;
   /** Files of the review's conversation and links the reviewer handed over with the note. */
   attachments: VideoReviewAttachment[];
+  /** What the reviewer drew on the slide with it, and its pictures; null or absent: nothing drawn. */
+  markup?: ReviewMarkup | null;
+  /** The slide's colour where the note points (`#RRGGBB`); null or absent: not read. */
+  color?: string | null;
   /** Said aloud and transcribed. */
   voice: boolean;
   author: { id: string; name: string } | null;
@@ -206,7 +210,40 @@ export interface VideoReviewNoteInput {
   x?: number | null;
   y?: number | null;
   attachments?: VideoReviewAttachmentInput[];
+  /** Only on a note at a point of a slide: what was drawn, and its two pictures uploaded first. */
+  markup?: ReviewMarkupInput | null;
+  color?: string | null;
   body: string;
+}
+
+/** A marking pen's colour (the engine's `REVIEW_MARK_COLORS`; each drawn with `MARK_HEX`). */
+export type ReviewMarkColor = "red" | "yellow" | "green" | "blue";
+/** A point of a slide, as fractions (0–1) of its width and height. */
+export type ReviewMarkPoint = [number, number];
+/** One thing drawn on a slide (docs/adr/doug-0010-design-review.md, addendum 2026-12-20). */
+export type ReviewMark =
+  | { shape: "dot"; color: ReviewMarkColor; at: ReviewMarkPoint }
+  | { shape: "free"; color: ReviewMarkColor; points: ReviewMarkPoint[] }
+  | { shape: "arrow" | "rect" | "ellipse"; color: ReviewMarkColor; from: ReviewMarkPoint; to: ReviewMarkPoint };
+/** A part of a slide, as fractions of it. */
+export interface ReviewMarkArea {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+/** A note's drawing: the marks, the whole slide drawn on, and the marked area with room around it. */
+export interface ReviewMarkup {
+  marks: ReviewMark[];
+  full: string | null;
+  crop: string | null;
+  area: ReviewMarkArea | null;
+}
+export interface ReviewMarkupInput {
+  marks: ReviewMark[];
+  full?: string | null;
+  crop?: string | null;
+  area?: ReviewMarkArea | null;
 }
 
 export interface VideoReviewVoiceInput {
@@ -220,6 +257,8 @@ export interface VideoReviewVoiceInput {
   x?: number | null;
   y?: number | null;
   attachments?: VideoReviewAttachmentInput[];
+  markup?: ReviewMarkupInput | null;
+  color?: string | null;
   language?: string;
 }
 
