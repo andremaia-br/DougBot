@@ -19710,6 +19710,7 @@
       "badWidth": "Bu görsel boyutu geçerli değil.",
       "fileRemoved": "Bu sürümün dosyası kaldırıldı.",
       "badTimeline": "Bu kurgu zaman çizelgesi geçerli değil.",
+      "badMarkup": "Slayttaki bu çizim kaydedilemedi. Yeniden çizin.",
       "noConversation": "Bu işin geldiği konuşma arşivlendi."
     },
     "signature": {

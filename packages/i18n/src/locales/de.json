@@ -19770,6 +19770,7 @@
       "badWidth": "Diese Bildgröße ist nicht gültig.",
       "fileRemoved": "Die Datei dieser Version wurde entfernt.",
       "badTimeline": "Diese Zeitleiste des Schnitts ist nicht gültig.",
+      "badMarkup": "Diese Zeichnung auf der Folie konnte nicht gespeichert werden. Zeichne sie noch einmal.",
       "noConversation": "Die Unterhaltung, aus der diese Arbeit stammt, wurde archiviert."
     },
     "signature": {

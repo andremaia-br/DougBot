@@ -17386,6 +17386,7 @@ export const ptBRRest = {
       badWidth: "Esse tamanho de imagem não é válido.",
       fileRemoved: "O arquivo desta versão foi removido.",
       badTimeline: "Essa linha do tempo da edição não é válida.",
+      badMarkup: "Não deu para salvar esse desenho na lâmina. Desenhe de novo.",
       noConversation: "A conversa de onde este trabalho veio foi arquivada.",
     },
     signature: {
