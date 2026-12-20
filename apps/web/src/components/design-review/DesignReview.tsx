@@ -52,6 +52,7 @@ import { useNoteRecorder } from "@/components/video-review/recorder";
 import { SendNextVersion } from "@/components/video-review/SendWork";
 import type { ReviewWords } from "@/components/video-review/words";
 import { useToast } from "@/lib/toast";
+import { InspectLayer, type InspectTool } from "./InspectLayer";
 import { LayerPanel } from "./LayerPanel";
 import "./design-review.css";
 
@@ -215,6 +216,10 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const [frameSlides, setFrameSlides] = useState(0);
   const [colors, setColors] = useState<string[]>([]);
   const [layers, setLayers] = useState<FrameLayer[]>([]);
+  // Looking closer (nothing saved): thirds over the slide, and one of magnifier, a point's colour or a pen.
+  const [thirds, setThirds] = useState(false);
+  const [inspect, setInspect] = useState<InspectTool>("");
+  const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
   const [selected, setSelected] = useState<LayerInfo | null>(null);
   const [selectedCount, setSelectedCount] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -685,6 +690,33 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
           onValueChange={(v) => setZoom(Number(v))}
           options={ZOOMS.map((z) => ({ value: String(z), label: z === 1 ? d.fit : `${z * 100}%` }))}
         />
+        <div className="dr-bar__group" title={d.inspect}>
+          <Button
+            size="sm"
+            variant={thirds ? "primary" : "ghost"}
+            aria-pressed={thirds}
+            onClick={() => setThirds(!thirds)}
+          >
+            {d.thirds}
+          </Button>
+          {mode === "comment" &&
+            !slideRemoved &&
+            (["loupe", "color", "draw"] as const).map((t) => (
+              <Button
+                key={t}
+                size="sm"
+                variant={inspect === t ? "primary" : "ghost"}
+                aria-pressed={inspect === t}
+                disabled={t !== "draw" && live}
+                onClick={() => {
+                  leaveDraft();
+                  setInspect(inspect === t ? "" : t);
+                }}
+              >
+                {t === "loupe" ? d.loupe : t === "color" ? d.pickColor : d.draw}
+              </Button>
+            ))}
+        </div>
       </div>
       {mode === "comment" && !canEdit && editTitle && shown && !review.sender && (
         <p className="vr-muted dr-hint">{editTitle}</p>
@@ -694,6 +726,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop zone for photos; the note box's Attach does the same. */}
         <div
           className="dr-board"
+          ref={setBoardEl}
           style={{ width: size.w * k, height: size.h * k }}
           data-mode={mode}
           onDragOver={(e) => {
@@ -802,6 +835,10 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                 </button>
               ))}
             </div>
+          )}
+          {thirds && <div className="dr-thirds" aria-hidden="true" />}
+          {mode === "comment" && inspect && !slideRemoved && (
+            <InspectLayer tool={inspect} slideKey={slideKey} w={d} board={boardEl} />
           )}
           {dropping && (
             <div className="vr-dropzone" aria-hidden="true">

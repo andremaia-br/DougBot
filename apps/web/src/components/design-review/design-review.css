@@ -410,3 +410,97 @@
     height: 64px;
   }
 }
+
+/* Look closer: thirds, magnifier, a point's colour, and a pen (nothing here is saved). */
+.dr-thirds {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      to right,
+      transparent calc(33.333% - 0.5px),
+      rgb(255 255 255 / 0.7) calc(33.333% - 0.5px),
+      rgb(255 255 255 / 0.7) calc(33.333% + 0.5px),
+      transparent calc(33.333% + 0.5px)
+    ),
+    linear-gradient(
+      to right,
+      transparent calc(66.666% - 0.5px),
+      rgb(255 255 255 / 0.7) calc(66.666% - 0.5px),
+      rgb(255 255 255 / 0.7) calc(66.666% + 0.5px),
+      transparent calc(66.666% + 0.5px)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(33.333% - 0.5px),
+      rgb(255 255 255 / 0.7) calc(33.333% - 0.5px),
+      rgb(255 255 255 / 0.7) calc(33.333% + 0.5px),
+      transparent calc(33.333% + 0.5px)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(66.666% - 0.5px),
+      rgb(255 255 255 / 0.7) calc(66.666% - 0.5px),
+      rgb(255 255 255 / 0.7) calc(66.666% + 0.5px),
+      transparent calc(66.666% + 0.5px)
+    );
+  mix-blend-mode: difference;
+}
+.dr-inspect {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  cursor: crosshair;
+  touch-action: none;
+}
+.dr-inspect__ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.dr-inspect__lens {
+  position: absolute;
+  width: 140px;
+  height: 140px;
+  margin: -70px 0 0 -70px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background-repeat: no-repeat;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+  pointer-events: none;
+}
+.dr-inspect__dot {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+  pointer-events: none;
+}
+.dr-inspect__tip {
+  position: absolute;
+  inset: auto var(--space-2) var(--space-2) var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+  max-width: calc(100% - var(--space-4));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md, 8px);
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  font-size: var(--text-xs);
+  cursor: default;
+}
+.dr-inspect__swatch {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #fff;
+  border-radius: 4px;
+}
