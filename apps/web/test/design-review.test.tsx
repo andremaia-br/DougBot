@@ -425,3 +425,27 @@ test("a point's colour is read from the slide's original, not from the lighter c
     globalThis.Image = Real;
   }
 });
+
+test("on a version that is only its page, the magnifier and the point colour say why they are off", async () => {
+  const byHand = {
+    version: 1,
+    artifactId: "a1",
+    note: "",
+    light: false,
+    pages: [],
+    source: true,
+    editedBy: { id: "u1", name: "Ana" },
+    createdAt: "",
+  };
+  await go(review({ versions: [byHand], notes: [] }));
+  const main = screen().getByRole("main");
+  for (const name of ["Lupa", "Cor do ponto"]) {
+    const button = within(main).getByRole("button", { name });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("title")).toBe("Disponível quando a versão tiver imagem.");
+    await act(async () => fireEvent.click(button));
+    expect(main.querySelector(".dr-inspect")).toBeNull();
+  }
+  // Marking doesn't need the picture.
+  expect(within(main).getByRole("button", { name: "Marcar" }).getAttribute("aria-disabled")).toBeNull();
+});
