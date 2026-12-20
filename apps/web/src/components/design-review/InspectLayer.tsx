@@ -12,6 +12,7 @@ import {
 } from "@dougbot/client";
 import { Button } from "@dougbot/ui";
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { MarksSvg } from "./Marks";
 
 export type InspectTool = "" | "loupe" | "color" | "draw";
@@ -56,6 +57,23 @@ export function colorAt(img: HTMLImageElement, x: number, y: number): string | n
 }
 
 /**
+ * The colour at a point of a slide's original picture at `src`. The slide on screen may be a lighter copy in a lossy
+ * format (a JPEG preview), whose pixels are a shade off the designer's (#1D70D8 for #1E6FD9): a hex is read here.
+ */
+export async function colorAtOriginal(src: string, x: number, y: number): Promise<string | null> {
+  if (!src) return null;
+  const img = new Image();
+  img.decoding = "async";
+  img.src = src;
+  try {
+    await img.decode();
+  } catch {
+    return null;
+  }
+  return colorAt(img, x, y);
+}
+
+/**
  * Over a slide, the reviewer's own ways of looking closer and pointing: a magnifier, the colour of a point, and the
  * marking tools (a dot, a free stroke, an arrow, a rectangle, a circle, in four colours). The marks are the page's
  * (`marks`, per slide) until a note on that slide takes them along (doug-0010, addendum 2026-12-20).
@@ -67,6 +85,8 @@ export function InspectLayer({
   marks,
   onMarks,
   onComment,
+  original,
+  dock,
 }: {
   tool: Exclude<InspectTool, "">;
   w: Words;
@@ -76,6 +96,13 @@ export function InspectLayer({
   onMarks: (next: ReviewMark[]) => void;
   /** "Comentar": a note at the last mark. */
   onComment: (at: ReviewMarkPoint) => void;
+  /** The slide's original picture, where a point's colour is read; absent: the picture on screen. */
+  original?: string;
+  /**
+   * Where the tools go, outside the slide, so they never cover a point of it; absent: over the slide's bottom edge.
+   * A portal's events still reach this layer's handlers in React, so the tools stop them.
+   */
+  dock?: HTMLElement | null;
 }) {
   const [lens, setLens] = useState<{ x: number; y: number } | null>(null);
   const [picked, setPicked] = useState<{ x: number; y: number; hex: string | null; copied: boolean } | null>(null);
@@ -117,6 +144,10 @@ export function InspectLayer({
     if (tool === "color") {
       const img = picture();
       setPicked({ x: p[0], y: p[1], hex: img ? colorAt(img, p[0], p[1]) : null, copied: false });
+      if (original)
+        void colorAtOriginal(original, p[0], p[1]).then((hex) => {
+          if (hex) setPicked((cur) => (cur && cur.x === p[0] && cur.y === p[1] ? { ...cur, hex } : cur));
+        });
     }
   };
   const onUp = () => {
@@ -131,6 +162,93 @@ export function InspectLayer({
   const bw = board?.clientWidth ?? 0;
   const bh = board?.clientHeight ?? 0;
   const last = marks.at(-1);
+
+  const tipBox = (
+    <div
+      className="dr-inspect__tip"
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerMove={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+    >
+      {tool === "loupe" && <span>{w.loupeHint}</span>}
+      {tool === "color" &&
+        (picked ? (
+          picked.hex ? (
+            <>
+              <span className="dr-inspect__swatch" style={{ background: picked.hex }} />
+              <code>{picked.hex}</code>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  const hex = picked.hex;
+                  if (hex)
+                    void navigator.clipboard
+                      ?.writeText(hex)
+                      .then(() => setPicked((p) => (p ? { ...p, copied: true } : p)));
+                }}
+              >
+                {picked.copied ? w.colorCopied : w.copyColor}
+              </Button>
+            </>
+          ) : (
+            <span role="alert">{w.colorFailed}</span>
+          )
+        ) : (
+          <span>{w.pickColorHint}</span>
+        ))}
+      {tool === "draw" && (
+        <>
+          <span className="dr-inspect__hint">{w.drawHint}</span>
+          <fieldset className="dr-mark-tools" aria-label={w.markShape}>
+            {MARK_SHAPES.map((s) => (
+              <Button
+                key={s}
+                size="sm"
+                variant={shape === s ? "primary" : "ghost"}
+                aria-pressed={shape === s}
+                onClick={() => setShape(s)}
+              >
+                {w.markShapes[s]}
+              </Button>
+            ))}
+          </fieldset>
+          <fieldset className="dr-mark-tools" aria-label={w.markColor}>
+            {MARK_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className="dr-mark-swatch"
+                aria-label={w.markColors[c]}
+                aria-pressed={color === c}
+                title={w.markColors[c]}
+                style={{ background: MARK_HEX[c] }}
+                onClick={() => setColor(c)}
+              />
+            ))}
+          </fieldset>
+          <span className="dr-mark-tools">
+            <Button size="sm" variant="ghost" disabled={marks.length === 0} onClick={() => onMarks(marks.slice(0, -1))}>
+              {w.drawUndo}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={marks.length === 0} onClick={() => onMarks([])}>
+              {w.drawClear}
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!last}
+              onClick={() => {
+                if (last) onComment(markAnchor(last));
+              }}
+            >
+              {w.markComment}
+            </Button>
+          </span>
+        </>
+      )}
+    </div>
+  );
 
   return (
     <div
@@ -162,90 +280,7 @@ export function InspectLayer({
           style={{ left: `${picked.x * 100}%`, top: `${picked.y * 100}%`, background: picked.hex ?? "transparent" }}
         />
       )}
-      <div className="dr-inspect__tip" onPointerDown={(e) => e.stopPropagation()}>
-        {tool === "loupe" && <span>{w.loupeHint}</span>}
-        {tool === "color" &&
-          (picked ? (
-            picked.hex ? (
-              <>
-                <span className="dr-inspect__swatch" style={{ background: picked.hex }} />
-                <code>{picked.hex}</code>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    const hex = picked.hex;
-                    if (hex)
-                      void navigator.clipboard
-                        ?.writeText(hex)
-                        .then(() => setPicked((p) => (p ? { ...p, copied: true } : p)));
-                  }}
-                >
-                  {picked.copied ? w.colorCopied : w.copyColor}
-                </Button>
-              </>
-            ) : (
-              <span role="alert">{w.colorFailed}</span>
-            )
-          ) : (
-            <span>{w.pickColorHint}</span>
-          ))}
-        {tool === "draw" && (
-          <>
-            <span className="dr-inspect__hint">{w.drawHint}</span>
-            <fieldset className="dr-mark-tools" aria-label={w.markShape}>
-              {MARK_SHAPES.map((s) => (
-                <Button
-                  key={s}
-                  size="sm"
-                  variant={shape === s ? "primary" : "ghost"}
-                  aria-pressed={shape === s}
-                  onClick={() => setShape(s)}
-                >
-                  {w.markShapes[s]}
-                </Button>
-              ))}
-            </fieldset>
-            <fieldset className="dr-mark-tools" aria-label={w.markColor}>
-              {MARK_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className="dr-mark-swatch"
-                  aria-label={w.markColors[c]}
-                  aria-pressed={color === c}
-                  title={w.markColors[c]}
-                  style={{ background: MARK_HEX[c] }}
-                  onClick={() => setColor(c)}
-                />
-              ))}
-            </fieldset>
-            <span className="dr-mark-tools">
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={marks.length === 0}
-                onClick={() => onMarks(marks.slice(0, -1))}
-              >
-                {w.drawUndo}
-              </Button>
-              <Button size="sm" variant="ghost" disabled={marks.length === 0} onClick={() => onMarks([])}>
-                {w.drawClear}
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={!last}
-                onClick={() => {
-                  if (last) onComment(markAnchor(last));
-                }}
-              >
-                {w.markComment}
-              </Button>
-            </span>
-          </>
-        )}
-      </div>
+      {dock ? createPortal(tipBox, dock) : tipBox}
     </div>
   );
 }
