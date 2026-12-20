@@ -62,7 +62,7 @@ import { SendNextVersion } from "@/components/video-review/SendWork";
 import type { ReviewWords } from "@/components/video-review/words";
 import { useSaid, useToast } from "@/lib/toast";
 import { CURTAIN_START, curtainAt, curtainKey, hasPicture, olderClip, previousVersion } from "./compare";
-import { colorAt, InspectLayer, type InspectTool } from "./InspectLayer";
+import { colorAt, colorAtOriginal, InspectLayer, type InspectTool } from "./InspectLayer";
 import { LayerPanel } from "./LayerPanel";
 import { MarksSvg, paintMarkup } from "./Marks";
 import { BaseFrame, proposalBase, showStage } from "./proposal-base";
@@ -267,6 +267,8 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const [thirds, setThirds] = useState(false);
   const [inspect, setInspect] = useState<InspectTool>("");
   const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
+  // The marking tools' place, above the slide rather than over it: every point of the slide stays reachable.
+  const [dockEl, setDockEl] = useState<HTMLDivElement | null>(null);
   // What was drawn on each slide (`version:slide`) and not yet on a note: the next note there takes it along.
   const [marks, setMarks] = useState<Record<string, ReviewMark[]>>({});
   const [preparing, setPreparing] = useState(false);
@@ -503,7 +505,12 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
     v: number,
   ): Promise<{ markup?: ReviewMarkupInput; color?: string; taken: ReviewMark[] }> => {
     const img = live ? null : (boardEl?.querySelector<HTMLImageElement>("img.dr-picture") ?? null);
-    const color = (img && at.page === slide && colorAt(img, at.x, at.y)) || undefined;
+    // Read from the slide's original: the one on screen may be a lossy preview, a shade off the designer's colour.
+    const color =
+      (img &&
+        at.page === slide &&
+        ((await colorAtOriginal(pageUrl(v, at.page), at.x, at.y)) ?? colorAt(img, at.x, at.y))) ||
+      undefined;
     const taken = marksOf(v, at.page);
     if (taken.length === 0) return { color, taken };
     const picture = pages[at.page - 1] && !(shown?.missingPages ?? []).includes(at.page);
@@ -885,8 +892,15 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                 size="sm"
                 variant={inspect === t ? "primary" : "ghost"}
                 aria-pressed={inspect === t}
-                disabled={t !== "draw" && live}
+                // The magnifier and a point's color read the slide's picture: a version that is only its page (saved
+                // by hand where the server has no browser to picture it) says why, on a phone too, where no tip shows.
+                aria-disabled={(t !== "draw" && live) || undefined}
+                title={t !== "draw" && live ? d.needsPicture : undefined}
                 onClick={() => {
+                  if (t !== "draw" && live) {
+                    toast.show(d.needsPicture);
+                    return;
+                  }
                   // Marking goes with the note being written: it stays open.
                   if (t !== "draw") leaveDraft();
                   setInspect(inspect === t ? "" : t);
@@ -901,6 +915,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
         <p className="vr-muted dr-hint">{editTitle}</p>
       )}
 
+      <div className="dr-inspect-dock" ref={setDockEl} />
       <div className="dr-canvas" ref={setBox} data-zoomed={zoom > 1 || undefined}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop zone for photos; the note box's Attach does the same. */}
         <div
@@ -1103,6 +1118,8 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
               board={boardEl}
               marks={slideMarks}
               onMarks={(next) => setMarks((all) => ({ ...all, [slideKey]: next }))}
+              original={live ? undefined : pageUrl(version, slide)}
+              dock={dockEl}
               onComment={([x, y]) => {
                 if (!open) return;
                 setActiveNote(null);

@@ -72,14 +72,14 @@ const review = (over: Partial<VideoReview> = {}): VideoReview => ({
   ...over,
 });
 
-const go = async (r: VideoReview) => {
+const go = async (r: VideoReview, pageUrl?: (v: number, n: number, w?: number) => string) => {
   const api = createFakeApi(seedState()) as ApiClient;
   const calls: string[] = [];
   api.videoReviews = {
     list: async () => ({ reviews: [r] }),
     get: async () => r,
     videoUrl: () => "",
-    pageUrl: (_o, _r, v, n) => `/pages/${v}/${n}`,
+    pageUrl: (_o, _r, v, n, opts) => pageUrl?.(v, n, opts?.w) ?? `/pages/${v}/${n}`,
     pagesZipUrl: (_o, _r, v, opts) => `/pages/${v}/pages.zip?name=${encodeURIComponent(opts?.name ?? "")}`,
     source: async () => "<html><body><section class='slide'><h1>Oi</h1></section></body></html>",
     saveDesign: async () => r,
@@ -406,4 +406,75 @@ test("V4 compares with the V3 made by hand (page only), shown from its page unde
   const curtain = within(main).getByRole("slider", { name: /cortina|Cortina|curtain/i });
   expect(curtain.querySelector("img.dr-compare__older")).toBeNull();
   expect(curtain.querySelector(".dr-compare__page iframe[title='V3, lâmina 1']")).toBeTruthy();
+});
+
+test("the marking tools sit outside the slide, so every point of it can be marked", async () => {
+  await go(review({ notes: [] }));
+  const main = screen().getByRole("main");
+  await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Marcar" })));
+  expect(main.querySelector(".dr-board .dr-inspect__tip")).toBeNull();
+  const tools = within(main.querySelector(".dr-inspect-dock .dr-inspect__tip") as HTMLElement);
+  // A press on the tools draws nothing on the slide.
+  await act(async () => {
+    fireEvent.pointerDown(tools.getByRole("button", { name: "Ponto" }), { clientX: 5, clientY: 5, pointerId: 1 });
+    fireEvent.pointerUp(tools.getByRole("button", { name: "Ponto" }), { clientX: 5, clientY: 5, pointerId: 1 });
+  });
+  expect(shapesOn(main)).toEqual([]);
+});
+
+test("a point's colour is read from the slide's original, not from the lighter copy on screen", async () => {
+  const loaded: string[] = [];
+  const Real = globalThis.Image;
+  globalThis.Image = class extends Real {
+    override set src(v: string) {
+      loaded.push(v);
+      super.src = v;
+    }
+    override get src() {
+      return super.src;
+    }
+  } as typeof Image;
+  try {
+    await go(review(), (v, n, w) => `/pages/${v}/${n}${w ? `?w=${w}` : ""}`);
+    const main = screen().getByRole("main");
+    expect((within(main).getByRole("img", { name: "Lâmina 1" }) as HTMLImageElement).getAttribute("src")).toBe(
+      "/pages/1/1?w=1200",
+    );
+    await act(async () => fireEvent.click(within(main).getByRole("button", { name: "Cor do ponto" })));
+    await act(async () =>
+      fireEvent.pointerDown(main.querySelector(".dr-inspect") as HTMLElement, {
+        clientX: 20,
+        clientY: 20,
+        pointerId: 1,
+      }),
+    );
+    await settle(2);
+    expect(loaded).toContain("/pages/1/1");
+  } finally {
+    globalThis.Image = Real;
+  }
+});
+
+test("on a version that is only its page, the magnifier and the point colour say why they are off", async () => {
+  const byHand = {
+    version: 1,
+    artifactId: "a1",
+    note: "",
+    light: false,
+    pages: [],
+    source: true,
+    editedBy: { id: "u1", name: "Ana" },
+    createdAt: "",
+  };
+  await go(review({ versions: [byHand], notes: [] }));
+  const main = screen().getByRole("main");
+  for (const name of ["Lupa", "Cor do ponto"]) {
+    const button = within(main).getByRole("button", { name });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("title")).toBe("Disponível quando a versão tiver imagem.");
+    await act(async () => fireEvent.click(button));
+    expect(main.querySelector(".dr-inspect")).toBeNull();
+  }
+  // Marking doesn't need the picture.
+  expect(within(main).getByRole("button", { name: "Marcar" }).getAttribute("aria-disabled")).toBeNull();
 });

@@ -580,6 +580,14 @@
 .dr-inspect__hint {
   flex-basis: 100%;
 }
+/* The tools' place above the slide (so they never cover a point of it), empty while no tool is on. */
+.dr-inspect-dock:empty {
+  display: none;
+}
+.dr-inspect-dock .dr-inspect__tip {
+  position: static;
+  max-width: 100%;
+}
 .dr-mark-tools {
   min-width: 0;
   margin: 0;
