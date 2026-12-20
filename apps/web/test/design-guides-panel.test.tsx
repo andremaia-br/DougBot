@@ -26,6 +26,7 @@ const selected: LayerInfo = {
   opacity: 100,
   rotate: 0,
   scale: 100,
+  blur: 0,
   hidden: false,
   image: null,
   parent: false,
@@ -58,6 +59,8 @@ function panel(over: Partial<Parameters<typeof LayerPanel>[0]> = {}) {
       onSave={() => {}}
       onDiscard={() => {}}
       onDone={() => {}}
+      onDuplicate={() => {}}
+      onRemove={() => {}}
       guideTool=""
       onGuideTool={(t) => calls.push(`tool:${t}`)}
       guidesShown

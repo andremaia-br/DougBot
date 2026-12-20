@@ -907,7 +907,6 @@ export type FrameCommand =
   | { ed: "adding"; on: boolean }
   | { ed: "duplicate" }
   | { ed: "remove" }
-
   | { ed: "guides"; guides: ReviewGuide[] }
   | { ed: "guideShow"; on: boolean }
   | { ed: "guideTool"; tool: "h" | "v" | "diag" | "" }
