@@ -158,6 +158,7 @@ const en = {
     noNotesSlide: "No notes on this slide.",
     tapHint: "Tap a point of the slide to note it",
     keys: "Click the slide to note that point · ←/→ slides · E edit · drag a photo onto the slide",
+    keysNoEdit: "Click the slide to note that point · ←/→ slides · drag a photo onto the slide",
     editKeys:
       "Click to select · drag to move · corners resize · double-click a text to rewrite · ⌘Z undo · arrows nudge",
     noSource: "This version is pictures only: there is nothing to edit.",
@@ -724,6 +725,7 @@ const ptBR: ReviewWords = {
     noNotesSlide: "Nenhuma nota nesta lâmina.",
     tapHint: "Toque num ponto da lâmina para anotar",
     keys: "Clique na lâmina para comentar aquele ponto · ←/→ lâminas · E edita · arraste uma foto para a lâmina",
+    keysNoEdit: "Clique na lâmina para comentar aquele ponto · ←/→ lâminas · arraste uma foto para a lâmina",
     editKeys:
       "Clique para selecionar · arraste para mover · cantos mudam o tamanho · dois cliques num texto reescrevem · ⌘Z desfaz · setas ajustam",
     noSource: "Esta versão é só imagem: não há o que editar.",
