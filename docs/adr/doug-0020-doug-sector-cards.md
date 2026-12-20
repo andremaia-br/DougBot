@@ -31,7 +31,7 @@ saying which (`{ day, why, items: [{ sector, key, artifactId }] }`). The words a
 ### 2. When they come
 
 - **The day's brief.** At the right hand's ronda slot that opens the person's day (ADR 9005 §4), every sector with
-  something, in one message ("Bom dia! O teu dia:"), once a day.
+  something, in one message ("Bom dia! Seu dia:"), once a day.
 - **When something arrives.** At any other slot of that ronda (hourly, 8 to 20, in the person's time zone), the cards
   of what arrived since the slot's window started (`RondaGate.since`) and needs the person: a WhatsApp lead nobody
   answers, a new approval or proposal, a review, a change in the portal. Never the same thing twice a day (each card's

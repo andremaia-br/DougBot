@@ -9,7 +9,7 @@ export type CardLang = "pt" | "en";
 export const cardLang = (locale: string | null | undefined): CardLang => (locale?.startsWith("pt") ? "pt" : "en");
 
 const PT = {
-  briefToday: "Bom dia! O teu dia:",
+  briefToday: "Bom dia! Seu dia:",
   briefMore: "Também tem isto pra você:",
   asked: "Aqui está:",
   nothing: "Nada novo por aqui agora.",
