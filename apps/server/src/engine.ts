@@ -661,6 +661,7 @@ export function buildEngine(o: EngineOptions) {
     const found = documentPages.status();
     o.log?.info("documents as slides", {
       pdf: found.pdf?.id ?? "none",
+      office: found.office?.id ?? "none",
       ...(found.hints.length > 0 ? { install: found.hints.join(" ") } : {}),
     });
   }
@@ -676,7 +677,7 @@ export function buildEngine(o: EngineOptions) {
     lightCopy: createFfmpegLightCopy(),
     // Light slide previews for design reviews, made once and cached beside the artifact version.
     imagePreview: createFfmpegImagePreview(),
-    // A PDF sent as a slide becomes one picture per page, by the converters on this machine, looked
+    // A PDF or an office file sent as a slide becomes one picture per page, by the converters on this machine, looked
     // for when a document arrives (doug-0010 addendum 2026-12-20). Not in this server's own tests: they are about the
     // review, and a machine's tools would make them differ.
     documentPages,
@@ -1960,9 +1961,11 @@ function documentEnv(
   config: Pick<
     Config,
     | "DOCUMENT_PAGES"
+    | "DOCUMENT_OFFICE"
     | "DOCUMENT_PDF_ENGINE"
     | "PDFTOPPM_PATH"
     | "GHOSTSCRIPT_PATH"
+    | "SOFFICE_PATH"
     | "DOCUMENT_TIMEOUT_SECONDS"
     | "DOCUMENT_MEMORY_MB"
   >,
@@ -1970,9 +1973,11 @@ function documentEnv(
   return {
     ...process.env,
     DOCUMENT_PAGES: config.DOCUMENT_PAGES,
+    DOCUMENT_OFFICE: config.DOCUMENT_OFFICE,
     DOCUMENT_PDF_ENGINE: config.DOCUMENT_PDF_ENGINE,
     PDFTOPPM_PATH: config.PDFTOPPM_PATH,
     GHOSTSCRIPT_PATH: config.GHOSTSCRIPT_PATH,
+    SOFFICE_PATH: config.SOFFICE_PATH,
     DOCUMENT_TIMEOUT_SECONDS: String(config.DOCUMENT_TIMEOUT_SECONDS),
     DOCUMENT_MEMORY_MB: String(config.DOCUMENT_MEMORY_MB),
   };

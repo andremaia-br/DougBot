@@ -83,6 +83,20 @@ WORKDIR /app
 # poppler-utils (`pdftoppm`) turns a PDF into one picture per page for the design review; a few MB. Where it is missing
 # the server falls back to Ghostscript or, on a Mac, its own renderer (packages/adapters/src/document-pages.ts).
 RUN apt-get update  && apt-get install -y --no-install-recommends ffmpeg poppler-utils  && rm -rf /var/lib/apt/lists/*
+# Word, PowerPoint and Excel in the design review (docs/document-conversion.md): off by default, so the standard image does
+# not grow. `docker build --build-arg WITH_OFFICE=1` adds headless LibreOffice (Writer, Calc, Impress), no recommended
+# packages (no Java, help, language packs or gallery) and the fonts that keep Calibri and Cambria page breaks.
+# Debian 13 ships the `-nogui` packages; Debian 12 (bookworm) has the plain ones: the build picks what the index offers.
+ARG WITH_OFFICE=0
+RUN if [ "$WITH_OFFICE" = "1" ]; then \
+      apt-get update \
+      && if apt-cache show libreoffice-writer-nogui >/dev/null 2>&1; then \
+           pk="libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui"; \
+         else pk="libreoffice-core libreoffice-writer libreoffice-calc libreoffice-impress"; fi \
+      && apt-get install -y --no-install-recommends $pk fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea \
+      && rm -rf /var/lib/apt/lists/* \
+      && soffice --version; \
+    fi
 # The Doug's browser on the server (docs/adr/doug-0062-doug-server-browser.md): Debian's Chromium and the pinned
 # agent-browser release, checked against its SHA-256 (AGENT_BROWSER_VERSION and AGENT_BROWSER_SHA256 in
 # packages/adapters/src/machine-protocol.ts; a test holds them equal). SERVER_BROWSER=off leaves them unused.

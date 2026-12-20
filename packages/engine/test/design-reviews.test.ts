@@ -447,11 +447,11 @@ describe("design review", () => {
   });
 });
 
-describe("a PDF as slides (doug-0010 addendum 2026-12-20)", () => {
+describe("a PDF or an office file as slides (doug-0010 addendum 2026-12-20)", () => {
   /** A converter that makes `pages` pictures of any document, or fails the way the real one does. */
   const converter = (pages: number, fail?: DocumentPagesError): DocumentPages => ({
     kindOf: documentKind,
-    status: () => ({ enabled: true, pdf: null, tools: [], hints: [] }),
+    status: () => ({ enabled: true, pdf: null, office: null, tools: [], hints: [] }),
     async convert(_bytes, name, { maxPages }) {
       if (fail) throw fail;
       if (pages > maxPages) throw new DocumentPagesError("too_many_pages", `${name} has more than ${maxPages} pages`);
@@ -518,10 +518,13 @@ describe("a PDF as slides (doug-0010 addendum 2026-12-20)", () => {
     const doc = await pdf();
     await expect(sendDesignForReview(withPages(null), ctx(), { pages: [doc.id] })).rejects.toMatchObject({
       code: "video_review.document_off",
+      params: { reason: "documents_off", retry: "same_file", docs: "docs/document-conversion.md" },
+      message: expect.stringContaining("[offer reason=documents_off"),
     });
     const slide = await file("a.html", new TextEncoder().encode("<p>x</p>"), "text/html");
     await expect(sendDesignForReview(withPages(converter(1)), ctx(), { pages: [slide.id] })).rejects.toMatchObject({
       code: "video_review.not_picture",
+      params: { reason: "unsupported_format" },
     });
   });
 });

@@ -632,7 +632,16 @@ export const envVars = {
       .transform((on) => (on ? "on" : "off") as "on" | "off")
       .default("on"),
     description:
-      "A PDF sent as a design piece's slide becomes one picture per page (docs/adr/doug-0010-design-review.md, addendum 2026-12-20), made by programs on this machine: `pdftoppm` (poppler), Ghostscript, or macOS's own PDF renderer. Each is looked for when a document arrives, so installing one needs no restart; `bun run doctor:documents` lists what this machine has. `off` refuses a PDF as a slide.",
+      "A PDF (and, with LibreOffice, a Word, PowerPoint or Excel file) sent as a design piece's slide becomes one picture per page (docs/adr/doug-0010-design-review.md, addendum 2026-12-20), made by programs on this machine: `pdftoppm` (poppler), Ghostscript, or macOS's own PDF renderer, and LibreOffice for office files. Each is looked for when a document arrives, so installing one needs no restart; `bun run doctor:documents` lists what this machine has. `off` refuses documents as slides.",
+    section: "Server",
+  },
+  DOCUMENT_OFFICE: {
+    schema: z
+      .stringbool()
+      .transform((on) => (on ? "on" : "off") as "on" | "off")
+      .default("on"),
+    description:
+      "Office files (docx, doc, odt, rtf, pptx, ppt, odp, xlsx, xls, ods, csv) as slides, by LibreOffice. On when LibreOffice is found; `off` keeps PDFs only, for a server that must never open an office file.",
     section: "Server",
   },
   DOCUMENT_PDF_ENGINE: {
@@ -651,6 +660,12 @@ export const envVars = {
     description: "Absolute path to Ghostscript (`gs`). Unset: the PATH, then the usual folders.",
     section: "Server",
   },
+  SOFFICE_PATH: {
+    schema: z.string().regex(ABSOLUTE_PATH, "must be an absolute path").optional(),
+    description:
+      "Absolute path to LibreOffice's `soffice`. Unset: the PATH, then the usual folders of Linux, Homebrew and `/Applications/LibreOffice.app` on macOS.",
+    section: "Server",
+  },
   DOCUMENT_TIMEOUT_SECONDS: {
     schema: z.coerce.number().int().min(10).max(900).default(120),
     description: "Longest one document may take to become pages, in seconds. Past it the converter is stopped.",
@@ -659,7 +674,7 @@ export const envVars = {
   DOCUMENT_MEMORY_MB: {
     schema: z.coerce.number().int().min(0).max(65536).default(0),
     description:
-      "Memory limit for each converter, in MB (Linux and macOS, by `ulimit -v`). 0: none; a container's own limit applies.",
+      "Memory limit for each converter, in MB (Linux and macOS, by `ulimit -v`). 0: none; a container's own limit applies. LibreOffice needs about 2 GB of address space to open a large file: do not set less than 4096.",
     section: "Server",
   },
   SERVER_BROWSER_SESSIONS: {

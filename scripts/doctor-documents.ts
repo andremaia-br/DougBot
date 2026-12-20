@@ -1,5 +1,5 @@
 /**
- * `bun run doctor:documents`: which converters this machine has for a PDF sent as a design piece's
+ * `bun run doctor:documents`: which converters this machine has for a PDF or an office file sent as a design piece's
  * slides (docs/adr/doug-0010-design-review.md, addendum 2026-12-20), and what to install for the ones it lacks.
  * Reads the same settings the server does (`DOCUMENT_PAGES`, `PDFTOPPM_PATH`, ...). With `--try <file>` it converts
  * that file and says how many pages came out. Exit 1 when PDFs cannot be converted.
@@ -7,14 +7,26 @@
 
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { detectSystem, offerFor } from "../packages/adapters/src/document-offer";
 import { createDocumentPages, documentStatusLines } from "../packages/adapters/src/document-pages";
 
 const pages = createDocumentPages();
 if (!pages) {
-  console.log(documentStatusLines({ enabled: false, pdf: null, tools: [], hints: [] }).join("\n"));
+  console.log(documentStatusLines({ enabled: false, pdf: null, office: null, tools: [], hints: [] }).join("\n"));
   process.exit(0);
 }
 const status = pages.status();
+const system = detectSystem();
+if (process.argv.includes("--json")) {
+  // For an agent: what is missing, with the offer for this system (command, alternative, docs).
+  const offers = [
+    ...(status.pdf ? [] : [offerFor("no_pdf_tool", system)]),
+    ...(status.office ? [] : [offerFor("no_office_tool", system)]),
+  ];
+  console.log(JSON.stringify({ system, pdf: status.pdf, office: status.office, offers }, null, 2));
+  process.exit(status.pdf ? 0 : 1);
+}
+console.log(`System       : ${system}`);
 console.log(documentStatusLines(status).join("\n"));
 
 const at = process.argv.indexOf("--try");

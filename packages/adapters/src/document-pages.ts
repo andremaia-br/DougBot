@@ -2,6 +2,14 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  type DocumentOffer,
+  detectSystem,
+  installEverywhere,
+  type OfferReason,
+  offerFor,
+  offerText,
+} from "./document-offer";
 
 /**
  * A document as the pages of a design review (docs/adr/doug-0010-design-review.md, addendum 2026-12-20): a PDF, or a
@@ -10,19 +18,36 @@ import { join } from "node:path";
  * arrives, so installing one needs no restart, and a machine with none says what to install.
  *
  * PDF, in this order: `pdftoppm` (poppler), Ghostscript, then macOS's own PDFKit (always there on a Mac).
+ * Office: LibreOffice (`soffice`) turns the file into a PDF, and the PDF goes the same way.
  *
  * The file is untrusted: it is converted alone (one at a time), in a folder of its own that is removed afterwards,
  * by a program that gets none of this server's environment, with a time limit, macros off and a page ceiling.
  */
 
 /** What a document is turned into: its family decides the tool. */
-export type DocumentKind = "pdf";
+export type DocumentKind = "pdf" | "office";
 
-/** The family of a file by its name, or null when it is not a PDF. */
+/** Office files LibreOffice reads: Word, PowerPoint, Excel, OpenDocument, and the plain ones that cost nothing. */
+export const OFFICE_EXTENSIONS = [
+  "docx",
+  "doc",
+  "odt",
+  "rtf",
+  "pptx",
+  "ppt",
+  "odp",
+  "xlsx",
+  "xls",
+  "ods",
+  "csv",
+] as const;
+
+/** The family of a file by its name, or null when it is neither a PDF nor an office file. */
 export function documentKind(name: string): DocumentKind | null {
   const ext = /\.([a-z0-9]+)$/i.exec(name.trim())?.[1]?.toLowerCase();
   if (!ext) return null;
-  return ext === "pdf" ? "pdf" : null;
+  if (ext === "pdf") return "pdf";
+  return (OFFICE_EXTENSIONS as readonly string[]).includes(ext) ? "office" : null;
 }
 
 export type DocumentErrorCode =
@@ -37,9 +62,13 @@ export type DocumentErrorCode =
 
 /** A document that could not become pages. `message` is plain English that says what to do. */
 export class DocumentPagesError extends Error {
+  /** What to offer instead of a bare refusal: filled in by `convert` for every refusal. */
+  offer?: DocumentOffer;
   constructor(
     readonly code: DocumentErrorCode,
     message: string,
+    /** Set where the code alone does not say which tool is missing. */
+    readonly reason?: OfferReason,
   ) {
     super(message);
     this.name = "DocumentPagesError";
@@ -49,7 +78,7 @@ export class DocumentPagesError extends Error {
 export type PdfEngineId = "pdftoppm" | "ghostscript" | "macos";
 
 export interface DocumentPagesOptions {
-  /** Where settings come from: `DOCUMENT_PAGES`, `DOCUMENT_PDF_ENGINE`, `PDFTOPPM_PATH`, ... */
+  /** Where settings come from: `DOCUMENT_PAGES`, `DOCUMENT_OFFICE`, `DOCUMENT_PDF_ENGINE`, `PDFTOPPM_PATH`, ... */
   env?: Readonly<Record<string, string | undefined>>;
   platform?: NodeJS.Platform;
   exists?: (file: string) => boolean;
@@ -66,7 +95,7 @@ export interface DocumentPagesOptions {
 
 export interface DocumentToolStatus {
   id: string;
-  /** What it is for. */
+  /** What it is for: `pdf` or `office`. */
   kind: DocumentKind;
   /** Where it was found, or null. */
   path: string | null;
@@ -77,6 +106,8 @@ export interface DocumentPagesStatus {
   enabled: boolean;
   /** The tool a PDF would use now, or null. */
   pdf: DocumentToolStatus | null;
+  /** The tool an office file would use now, or null. */
+  office: DocumentToolStatus | null;
   /** Every tool looked for, found or not, in order of preference. */
   tools: DocumentToolStatus[];
   /** What to install for what is missing, per system. */
@@ -99,8 +130,6 @@ const DEFAULT_LONG_SIDE = 1920;
 const DEFAULT_TIMEOUT_S = 120;
 const DEFAULT_MAX_BYTES = 100 * 1024 * 1024;
 
-const INSTALL_PDF =
-  "Install one PDF tool: Debian/Ubuntu `apt install poppler-utils`, Alpine `apk add poppler-utils`, Fedora `dnf install poppler-utils`, macOS `brew install poppler` (a Mac also has its own PDF renderer, no install needed).";
 /** `name` in `candidates` (absolute paths) or on the PATH. */
 interface Finder {
   platform: NodeJS.Platform;
@@ -150,6 +179,29 @@ export function findGhostscript(f: Finder): string | null {
 export function findMacPdf(f: Finder): string | null {
   if (f.platform !== "darwin") return null;
   return f.exists("/usr/bin/osascript") ? "/usr/bin/osascript" : f.which("osascript");
+}
+
+export function findSoffice(f: Finder): string | null {
+  const home = f.env.HOME ?? homedir();
+  return findTool(
+    f,
+    f.env.SOFFICE_PATH,
+    ["soffice", "libreoffice"],
+    [
+      "/usr/bin/soffice",
+      "/usr/bin/libreoffice",
+      "/usr/local/bin/soffice",
+      "/usr/lib/libreoffice/program/soffice",
+      "/usr/lib64/libreoffice/program/soffice",
+      "/opt/libreoffice/program/soffice",
+      "/snap/bin/libreoffice",
+      "/opt/homebrew/bin/soffice",
+      "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+      `${home}/Applications/LibreOffice.app/Contents/MacOS/soffice`,
+      "C:\\Program Files\\LibreOffice\\program\\soffice.exe",
+      "C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe",
+    ],
+  );
 }
 
 /** One PDF renderer: how to find it and how to run it. */
@@ -205,6 +257,19 @@ function run(argv) {
 }
 `;
 
+/**
+ * LibreOffice's profile for one conversion: macros never run (level 3 is "very high": signed ones from trusted places
+ * only, and none are trusted), and nothing is updated or checked online.
+ */
+const OFFICE_PROFILE = `<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="UseOpenCL" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Office.Jobs/Jobs/org.openoffice.Office.Jobs:Job['UpdateCheck']/Arguments"><prop oor:name="AutoCheckEnabled" oor:op="fuse"><value>false</value></prop></item>
+</oor:items>
+`;
+
 /** What the child programs see of this server's environment: the bare minimum, never a key or a database address. */
 function childEnv(home: string, f: Finder): Record<string, string> {
   const env: Record<string, string> = { HOME: home, TMPDIR: home, LANG: "C.UTF-8", LC_ALL: "C.UTF-8" };
@@ -238,6 +303,7 @@ export function createDocumentPages(options: DocumentPagesOptions = {}): Documen
   const timeoutMs = (options.timeoutSeconds ?? (Number(env.DOCUMENT_TIMEOUT_SECONDS) || DEFAULT_TIMEOUT_S)) * 1000;
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   const memoryMb = options.memoryMb ?? (Number(env.DOCUMENT_MEMORY_MB) || 0);
+  const officeOff = ["off", "false", "0", "no"].includes((env.DOCUMENT_OFFICE ?? "").toLowerCase());
 
   const finder = () => finderOf(options);
 
@@ -254,13 +320,18 @@ export function createDocumentPages(options: DocumentPagesOptions = {}): Documen
   const status = (): DocumentPagesStatus => {
     const f = finder();
     const tools: DocumentToolStatus[] = PDF_ENGINES.map((e) => ({ id: e.id, kind: "pdf", path: e.find(f) }));
+    const soffice = officeOff ? null : findSoffice(f);
+    tools.push({ id: "libreoffice", kind: "office", path: soffice });
     const [first] = pdfEngines(f);
     const pdf = first ? { id: first.id, kind: "pdf" as const, path: first.path } : null;
     const hints: string[] = [];
-    if (!pdf) hints.push(INSTALL_PDF);
+    if (!pdf) hints.push(installEverywhere("pdf"));
+    if (!soffice)
+      hints.push(officeOff ? "Office files are turned off (DOCUMENT_OFFICE=off)." : installEverywhere("office"));
     return {
       enabled: true,
       pdf,
+      office: soffice ? { id: "libreoffice", kind: "office", path: soffice } : null,
       tools,
       hints,
     };
@@ -282,7 +353,7 @@ export function createDocumentPages(options: DocumentPagesOptions = {}): Documen
     const timer = setTimeout(() => {
       timedOut = true;
       proc.kill("SIGKILL");
-      // A tool may start a second process: find it by the folder only this conversion uses.
+      // LibreOffice starts a second process (`soffice.bin`): find it by the folder only this conversion uses.
       if (f.platform !== "win32") {
         Bun.spawn(["pkill", "-9", "-f", home], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
       }
@@ -306,8 +377,9 @@ export function createDocumentPages(options: DocumentPagesOptions = {}): Documen
       throw new DocumentPagesError(
         "no_tool",
         wanted === "auto"
-          ? `This server has no PDF renderer, so it cannot turn the PDF into pages. ${INSTALL_PDF} Or convert the PDF to one PNG per page yourself and send those.`
-          : `DOCUMENT_PDF_ENGINE=${wanted} is not available on this server. ${INSTALL_PDF}`,
+          ? "This server has no PDF renderer, so it cannot turn the PDF into pages."
+          : `DOCUMENT_PDF_ENGINE=${wanted} is not available on this server.`,
+        "no_pdf_tool",
       );
     }
     let last: DocumentPagesError | null = null;
@@ -383,9 +455,67 @@ export function createDocumentPages(options: DocumentPagesOptions = {}): Documen
     throw last ?? new DocumentPagesError("failed", "The PDF could not be turned into pages.");
   }
 
-  const convert = (bytes: Uint8Array, name: string, opts: ConvertOptions): Promise<Uint8Array[]> =>
+  /** The office file as a PDF, by LibreOffice, in `dir/pdf`. */
+  async function officeToPdf(
+    bytes: Uint8Array,
+    name: string,
+    dir: string,
+    soffice: string,
+    f: Finder,
+  ): Promise<string> {
+    const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "docx";
+    const inDir = join(dir, "in");
+    const outDir = join(dir, "pdf");
+    const profile = join(dir, "profile");
+    await mkdir(join(profile, "user"), { recursive: true });
+    await mkdir(inDir, { recursive: true });
+    await mkdir(outDir, { recursive: true });
+    await writeFile(join(profile, "user", "registrymodifications.xcu"), OFFICE_PROFILE);
+    // The name is ours: whatever the file was called never reaches a command line.
+    const input = join(inDir, `document.${ext}`);
+    await writeFile(input, bytes);
+    const profileUrl = `file://${profile.startsWith("/") ? "" : "/"}${profile.replaceAll("\\", "/")}`;
+    const ran = await run(
+      [
+        soffice,
+        "--headless",
+        "--invisible",
+        "--norestore",
+        "--nolockcheck",
+        "--nodefault",
+        "--nologo",
+        "--nofirststartwizard",
+        `-env:UserInstallation=${profileUrl}`,
+        "--convert-to",
+        "pdf",
+        "--outdir",
+        outDir,
+        input,
+      ],
+      dir,
+      dir,
+      f,
+    );
+    if (ran.timedOut) {
+      throw new DocumentPagesError(
+        "timeout",
+        `Converting the document took longer than ${timeoutMs / 1000} s and was stopped. A big spreadsheet or a deck full of large pictures can do that: split it.`,
+      );
+    }
+    const pdf = join(outDir, "document.pdf");
+    if (!existsSync(pdf)) {
+      throw new DocumentPagesError(
+        "corrupt",
+        `LibreOffice could not open the document${ran.stderr ? ` (${ran.stderr.split("\n")[0]})` : ""}. It may be damaged, protected by a password or in an old format: save it again as .docx, .pptx, .xlsx or PDF.`,
+      );
+    }
+    return pdf;
+  }
+
+  const convertOne = (bytes: Uint8Array, name: string, opts: ConvertOptions): Promise<Uint8Array[]> =>
     inTurn(async () => {
-      if (!documentKind(name)) throw new DocumentPagesError("failed", `${name} is not a PDF.`);
+      const kind = documentKind(name);
+      if (!kind) throw new DocumentPagesError("failed", `${name} is not a PDF or an office file.`);
       if (bytes.byteLength > maxBytes) {
         throw new DocumentPagesError(
           "too_large",
@@ -394,15 +524,32 @@ export function createDocumentPages(options: DocumentPagesOptions = {}): Documen
       }
       if (bytes.byteLength === 0) throw new DocumentPagesError("empty", `${name} is empty.`);
       const f = finder();
+      if (kind === "office") {
+        if (officeOff) {
+          throw new DocumentPagesError("off", "Office files are turned off on this server (DOCUMENT_OFFICE=off).");
+        }
+        if (!findSoffice(f)) {
+          throw new DocumentPagesError(
+            "no_tool",
+            `This server cannot open ${name}: LibreOffice is not installed.`,
+            "no_office_tool",
+          );
+        }
+      }
       const dir = await mkdtemp(join(options.env?.TMPDIR ?? tmpdir(), "doc-pages-"));
       try {
-        const pdf = join(dir, "document.pdf");
-        await writeFile(pdf, bytes);
+        let pdf: string;
+        if (kind === "pdf") {
+          pdf = join(dir, "document.pdf");
+          await writeFile(pdf, bytes);
+        } else {
+          pdf = await officeToPdf(bytes, name, dir, findSoffice(f) as string, f);
+        }
         const files = await renderPdf(pdf, dir, opts.maxPages + 1, f);
         if (files.length > opts.maxPages) {
           throw new DocumentPagesError(
             "too_many_pages",
-            `${name} has more than ${opts.maxPages} pages, the most a piece can have. Send fewer pages.`,
+            `${name} has more than ${opts.maxPages} pages, the most a piece can have.`,
           );
         }
         const pages: Uint8Array[] = [];
@@ -412,6 +559,37 @@ export function createDocumentPages(options: DocumentPagesOptions = {}): Documen
         await rm(dir, { recursive: true, force: true }).catch(() => undefined);
       }
     });
+
+  /** Every refusal carries the way out: the failure's reason, the command for this system, what to do meanwhile. */
+  const convert = async (bytes: Uint8Array, name: string, opts: ConvertOptions): Promise<Uint8Array[]> => {
+    try {
+      return await convertOne(bytes, name, opts);
+    } catch (error) {
+      if (!(error instanceof DocumentPagesError) || error.offer) throw error;
+      const office = documentKind(name) === "office";
+      const reason: OfferReason =
+        error.reason ??
+        (
+          {
+            off: office && officeOff ? "office_off" : "documents_off",
+            too_many_pages: "too_many_pages",
+            too_large: "too_large",
+            corrupt: "corrupt",
+            empty: "corrupt",
+            timeout: "timeout",
+            failed: documentKind(name) ? "corrupt" : "unsupported_format",
+            no_tool: office ? "no_office_tool" : "no_pdf_tool",
+          } satisfies Record<DocumentErrorCode, OfferReason>
+        )[error.code];
+      const f = finder();
+      error.offer = offerFor(reason, detectSystem({ platform: f.platform, env: f.env }), {
+        name,
+        maxPages: opts.maxPages,
+      });
+      error.message = `${error.message} ${offerText(error.offer)}`;
+      throw error;
+    }
+  };
 
   return { kindOf: documentKind, status, convert };
 }
@@ -471,6 +649,7 @@ export function documentStatusLines(status: DocumentPagesStatus): string[] {
   if (!status.enabled) return ["Documents as pages: off (DOCUMENT_PAGES=off)"];
   const lines = status.tools.map((t) => `${t.path ? "ok     " : "absent "} ${t.id.padEnd(12)} ${t.path ?? "-"}`);
   lines.push(`PDF files    : ${status.pdf ? `by ${status.pdf.id}` : "NOT available"}`);
+  lines.push(`Office files : ${status.office ? "by libreoffice" : "NOT available"}`);
   for (const hint of status.hints) lines.push(`  -> ${hint}`);
   return lines;
 }
