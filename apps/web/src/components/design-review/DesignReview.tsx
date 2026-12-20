@@ -1,11 +1,13 @@
 import {
   DESIGN_REVIEW_NOTE_KINDS,
+  type ReviewGuide,
   useAddReviewNote,
   useAddVoiceReviewNote,
   useDecideVideoReview,
   useDeleteReviewNote,
   useDesignSource,
   useSaveDesign,
+  useSaveGuides,
   type VideoReview,
   type VideoReviewNote,
   type VideoReviewNoteKind,
@@ -208,6 +210,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const removeNote = useDeleteReviewNote(org.id, review.id);
   const decide = useDecideVideoReview(org.id, review.id);
   const save = useSaveDesign(org.id, review.id);
+  const saveGuides = useSaveGuides(org.id, review.id);
   const failed = () => toast.show(w.failed, "error");
   const voiceFailed = (e: unknown) => toast.show(voiceFailure(w, e) ?? w.failed, "error");
 
@@ -221,6 +224,10 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const [selected, setSelected] = useState<LayerInfo | null>(null);
   const [selectedCount, setSelectedCount] = useState(0);
   const [adding, setAdding] = useState(false);
+  // The reviewer's straight guides: kept on the review, drawn by the piece.
+  const [guides, setGuides] = useState<ReviewGuide[]>(review.guides ?? []);
+  const [guideTool, setGuideTool] = useState<"h" | "v" | "diag" | "">("");
+  const [guidesShown, setGuidesShown] = useState(true);
   const [history, setHistory] = useState({ changes: 0, undo: false, redo: false });
   const [saveNote, setSaveNote] = useState("");
   const [discarding, setDiscarding] = useState(false);
@@ -278,6 +285,9 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   // What the piece says.
   const stateRef = useRef({ mode, slide, k, d });
   stateRef.current = { mode, slide, k, d };
+  const guidesRef = useRef<ReviewGuide[]>(guides);
+  const saveGuidesRef = useRef<(g: ReviewGuide[]) => void>(() => {});
+  saveGuidesRef.current = (g) => saveGuides.mutate(g, { onError: failed });
   const keysRef = useRef<(key: string, shift: boolean, mod: boolean) => void>(() => {});
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -300,6 +310,12 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
           send({ ed: "slide", slide: s.slide });
           send({ ed: "mode", mode: s.mode === "edit" ? "edit" : "view" });
           send({ ed: "scale", k: s.k });
+          send({ ed: "guides", guides: guidesRef.current });
+          return;
+        case "guides":
+          guidesRef.current = m.guides;
+          setGuides(m.guides);
+          saveGuidesRef.current(m.guides);
           return;
         case "slide":
           setSize({ w: m.w, h: m.h });
@@ -343,6 +359,12 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   useEffect(() => {
     if (ready) send({ ed: "adding", on: adding && mode === "edit" });
   }, [ready, adding, mode, send]);
+  useEffect(() => {
+    if (ready) send({ ed: "guideShow", on: guidesShown });
+  }, [ready, guidesShown, send]);
+  useEffect(() => {
+    if (ready) send({ ed: "guideTool", tool: mode === "edit" ? guideTool : "" });
+  }, [ready, guideTool, mode, send]);
 
   // Leaving with edits not saved: the browser asks first.
   useEffect(() => {
@@ -1018,6 +1040,21 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
         onSave={() => void saveEdit()}
         onDiscard={() => setDiscarding(true)}
         onDone={() => setMode("comment")}
+        guideTool={guideTool}
+        onGuideTool={(tool) => {
+          setGuideTool(tool);
+          if (tool) setGuidesShown(true);
+        }}
+        guidesShown={guidesShown}
+        onGuidesShown={setGuidesShown}
+        guidesHere={guides.filter((g) => g.slide === slide).length}
+        onGuidesClear={() => send({ ed: "guideClear" })}
+        onRedoLayer={(name, ask) =>
+          addNote.mutate(
+            { version, atMs: null, page: slide, kind: "layout", body: d.redoLayerNote(name, ask) },
+            { onSuccess: () => toast.show(d.redoLayerSent), onError: failed },
+          )
+        }
       />
     ) : (
       <div className="vr-side">

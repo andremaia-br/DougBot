@@ -1,6 +1,7 @@
 import {
   addReviewNote,
   addVoiceReviewNote,
+  DESIGN_GUIDES,
   DESIGN_PAGES,
   DESIGN_SOURCE_BYTES,
   decideVideoReview,
@@ -23,6 +24,7 @@ import {
   reviewVideo,
   reviewWhatsAppTargets,
   saveDesignEdit,
+  saveDesignGuides,
   sendPersonWork,
   sendPostToClient,
   setReviewPost,
@@ -52,6 +54,14 @@ const tags = ["Video review"];
 
 const NOTES = { limit: 120, windowMs: 60_000 };
 const VOICE = { limit: 30, windowMs: 60_000 };
+const GuideSchema = z.object({
+  slide: z.number().int().min(1).max(DESIGN_PAGES),
+  kind: z.enum(["h", "v", "diag"]),
+  x1: z.number().min(0).max(1),
+  y1: z.number().min(0).max(1),
+  x2: z.number().min(0).max(1),
+  y2: z.number().min(0).max(1),
+});
 const EDITS = { limit: 20, windowMs: 60_000 };
 
 const ReviewParams = OrgParams.extend({ reviewId: z.uuid() });
@@ -227,6 +237,7 @@ const Review = Summary.extend({
   rounds: z.array(Round),
   brief: z.string(),
   links: z.array(z.object({ label: z.string(), url: z.string() })),
+  guides: z.array(GuideSchema).openapi({ description: "A design piece's reviewer guides (fractions of the slide)." }),
   versions: z.array(
     z.object({
       version: z.number().int(),
@@ -591,6 +602,30 @@ export function videoReviewRoutes(deps: AppDeps) {
       if (!(await allowed(`design-edit:${user.id}`, EDITS))) return apiError(c, 429, "rate_limited", "Slow down");
       const { orgId, reviewId } = c.req.valid("param");
       return c.json(await saveDesignEdit(reviews(), user.id, orgId, reviewId, c.req.valid("json")), 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/video-reviews/{reviewId}/guides",
+      tags,
+      security,
+      summary: "Keep the reviewer's straight guides over a design piece's slides (replaces the list; no new version)",
+      description:
+        "Fractions of the slide, 0 to 1, at most 50. 409 `video_review.not_open` once decided; 404 for a video.",
+      request: { params: ReviewParams, body: body(z.object({ guides: z.array(GuideSchema).max(DESIGN_GUIDES) })) },
+      responses: {
+        200: json(z.object({ guides: z.array(GuideSchema) })),
+        ...errors,
+        429: errorResponse("Too many (`rate_limited`)"),
+      },
+    }),
+    async (c) => {
+      const user = c.get("user");
+      if (!(await allowed(`design-guides:${user.id}`, NOTES))) return apiError(c, 429, "rate_limited", "Slow down");
+      const { orgId, reviewId } = c.req.valid("param");
+      const guides = await saveDesignGuides(reviews(), user.id, orgId, reviewId, c.req.valid("json").guides);
+      return c.json({ guides }, 200);
     },
   );
   app.openapi(

@@ -555,6 +555,7 @@ const PLAIN_LINE = new Set([
   "editor_delivery.nothing_to_retry",
   "editor_delivery.with_client",
   "video_review.bad_attachment",
+  "video_review.bad_guide",
   "video_review.bad_kind",
   "video_review.bad_page",
   "video_review.bad_range",
@@ -588,6 +589,7 @@ const PLAIN_LINE = new Set([
   "video_review.sent",
   "video_review.stale_version",
   "video_review.too_large",
+  "video_review.too_many_guides",
   "video_review.too_many_pages",
   "video_review.wrong_medium",
   // A file's conversation (ADR 0199): the apps start one only on a live file, never offer a task's or a file's

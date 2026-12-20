@@ -288,6 +288,8 @@ export interface VideoReviewView extends VideoReviewSummary {
   rounds: ReviewRoundView[];
   brief: string;
   links: schema.VideoReviewLink[];
+  /** A design piece's reviewer guides, over its slides (0 to 1 of the slide). */
+  guides: schema.ReviewGuide[];
   versions: VideoReviewVersionView[];
   notes: VideoReviewNoteView[];
   decidedBy: { id: string; name: string } | null;
@@ -2247,6 +2249,7 @@ export async function getVideoReview(
     delivery: review.delivery ?? null,
     brief: review.brief,
     links: review.links ?? [],
+    guides: review.guidesJson ?? [],
     versions: versions.map((v) => {
       const pageIds = (v.pages ?? []).map((p) => p.artifactId);
       const missingPages = livePages ? pageIds.flatMap((id, idx) => (livePages.has(id) ? [] : [idx + 1])) : [];

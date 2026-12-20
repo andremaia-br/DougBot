@@ -144,3 +144,16 @@ by hand in the editor could be lost in the rewrite. The server's browser that ch
    through `sendDesignForReview` with the check it already made (`checked`).
 4. **Offered where it works.** The tool is offered only where the server's browser can work on pages
    (`ServerBrowser.pageWork`), beside `send_design_for_review`, which stays for a new layout or a new piece.
+
+## Addendum 2026-12-20: the reviewer's straight guides, and "redo this layer"
+
+- **Guides are kept on the review** (`video_reviews.guides_json`, a `jsonb` list, `[]` by default, created by
+  `EXTRA_COLUMNS`), not on a version: they are about the piece and hold over every version. Each is
+  `{ slide, kind: "h" | "v" | "diag", x1, y1, x2, y2 }` in fractions of the slide (0 to 1), so it holds at any size of
+  screen. At most 50 per review. `PUT …/video-reviews/{id}/guides` replaces the list (no new version; 409
+  `video_review.not_open` once decided, 404 for a video); reading the review returns `guides`.
+- **The editor draws them** (`design-bridge.ts`): pick horizontal, vertical or slanted, drag on the slide; the point
+  sticks to the edges and the middle of the layers and of the slide; a click on a drawn guide takes it away; show or
+  hide them. They are overlay (`data-ed-ui`), so the page handed back never has a trace of them.
+- **"Redo this layer" needs nothing new**: it is a note on the slide (kind `layout`) that names the layer, so the
+  decision message hands it to the agent, which edits by layer (§Addendum 2026-12-09, part 2).

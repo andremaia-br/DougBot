@@ -1,3 +1,4 @@
+import type { ReviewGuide } from "../video-reviews/types";
 import { isolatedPage } from "./isolated-page";
 
 /*
@@ -33,6 +34,8 @@ var drag = null;
 var pointers = {};
 var lastTap = { el: null, at: 0 };
 var guidesEl = null, boxEl = null, hoverEl = null;
+var rg = [], rgShow = true, rgTool = "", rgDrag = null, rgSvg = null;
+var RG_MAX = 50;
 
 var css = document.createElement("style");
 css.setAttribute("data-ed-ui", "1");
@@ -52,6 +55,8 @@ css.textContent = [
   ".ed-h[data-h=nw]{left:0;top:0;cursor:nwse-resize}.ed-h[data-h=ne]{left:100%;top:0;cursor:nesw-resize}.ed-h[data-h=sw]{left:0;top:100%;cursor:nesw-resize}.ed-h[data-h=se]{left:100%;top:100%;cursor:nwse-resize}",
   ".ed-h[data-h=rot]{left:50%;top:calc(-28px*var(--ed-u,1));border-radius:50%;cursor:grab;background:" + LIME + ";border-color:#0a0a0a}",
   ".ed-stem{position:absolute;left:50%;top:calc(-21px*var(--ed-u,1));width:calc(1.5px*var(--ed-u,1));height:calc(21px*var(--ed-u,1));background:" + LIME + ";transform:translateX(-50%)}",
+  "html.ed-guide,html.ed-guide *{cursor:crosshair!important}",
+  ".ed-rg{position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:visible}",
   ".ed-g{position:fixed;pointer-events:none;z-index:2147483645;background:#ff4fd8}",
   // On a touchscreen the handle stays small to the eye (it would cover a short word) and its target grows past it.
   ".ed-h::after{content:'';position:absolute;inset:calc(-6px*var(--ed-u,1));border-radius:50%}",
@@ -509,12 +514,14 @@ function goSlide(n){
   var z = sizeOf();
   post({ ed: "slide", slide: st.slide, w: z.w, h: z.h });
   layersMsg();
+  drawRg();
 }
 
 function setMode(mode){
   if (st.editing) stopText();
   st.mode = mode;
   document.documentElement.classList.toggle("ed-edit", mode === "edit");
+  document.documentElement.classList.toggle("ed-guide", !!rgTool && mode === "edit");
   if (mode !== "edit") select(null);
   drawBox();
 }
@@ -550,6 +557,7 @@ function snapMove(d){
 
 document.addEventListener("pointerdown", function(e){
   if (st.mode !== "edit") return;
+  if (rgTool) { rgDown(e); return; }
   // The presses below keep the browser from selecting text, which also keeps the focus out: take it, for the keys.
   try { window.focus(); } catch (err) {}
   pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
@@ -593,6 +601,7 @@ document.addEventListener("pointerdown", function(e){
 }, true);
 
 document.addEventListener("pointermove", function(e){
+  if (rgDrag) { rgMove(e); return; }
   if (pointers[e.pointerId]) pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
   if (!drag) { if (st.mode === "edit" && e.pointerType === "mouse") drawHover(layerAt(e.clientX, e.clientY)); return; }
   if (drag.kind === "move") {
@@ -625,6 +634,7 @@ document.addEventListener("pointermove", function(e){
 }, true);
 
 function endDrag(e){
+  if (rgDrag) { rgUp(); return; }
   delete pointers[e.pointerId];
   if (!drag) return;
   if (drag.kind === "pinch" && Object.keys(pointers).length > 0) return;
@@ -690,13 +700,83 @@ function serialize(){
   Array.prototype.forEach.call(root.querySelectorAll("[data-ed-id]"), function(n){ n.removeAttribute("data-ed-id"); });
   Array.prototype.forEach.call(root.querySelectorAll("[contenteditable]"), function(n){ n.removeAttribute("contenteditable"); });
   [root].concat(Array.prototype.slice.call(root.querySelectorAll(".ed-slide,.ed-active"))).forEach(function(n){
-    ["ed-one", "ed-edit", "ed-slide", "ed-active"].forEach(function(c){ n.classList.remove(c); });
+    ["ed-one", "ed-edit", "ed-slide", "ed-active", "ed-guide"].forEach(function(c){ n.classList.remove(c); });
     if (n.getAttribute("class") === "") n.removeAttribute("class");
   });
   root.style.removeProperty("--ed-u");
   if (root.getAttribute("style") === "") root.removeAttribute("style");
   return "<!doctype html>\n" + root.outerHTML;
 }
+
+// ---------- the reviewer's straight guides ----------
+// Drawn over a slide in fractions of it (0 to 1), kept by the app on the review, never in the page handed back.
+
+function rgSlide(){ return slides[st.slide - 1].getBoundingClientRect(); }
+function drawRg(extra){
+  var all = rgShow ? rg.filter(function(g){ return g.slide === st.slide; }) : [];
+  if (extra) all = all.concat([extra]);
+  if (!all.length) { if (rgSvg) { rgSvg.remove(); rgSvg = null; } return; }
+  if (!rgSvg) {
+    rgSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    rgSvg.setAttribute("data-ed-ui", "1"); rgSvg.setAttribute("class", "ed-rg");
+    document.body.appendChild(rgSvg);
+  }
+  var r = rgSlide(), u = 1 / (st.k || 1), out = "";
+  all.forEach(function(g){
+    var a = [r.left + g.x1 * r.width, r.top + g.y1 * r.height, r.left + g.x2 * r.width, r.top + g.y2 * r.height];
+    out += '<line x1="' + a[0] + '" y1="' + a[1] + '" x2="' + a[2] + '" y2="' + a[3] + '" stroke="rgba(0,0,0,.45)" stroke-width="' + (3 * u) + '"/>' +
+      '<line x1="' + a[0] + '" y1="' + a[1] + '" x2="' + a[2] + '" y2="' + a[3] + '" stroke="#38bdf8" stroke-width="' + (1.5 * u) + '"/>';
+  });
+  rgSvg.innerHTML = out;
+}
+function rgClamp(v){ return Math.max(0, Math.min(1, v)); }
+// Pulls a point to the edges and the middle of the layers (and of the slide) when it is close to them.
+function rgSnap(x, y, snapX, snapY){
+  var near = 8 / (st.k || 1), bx = null, by = null;
+  rectsBut([]).forEach(function(o){
+    [o.left, o.left + o.width / 2, o.right].forEach(function(t){ if (snapX && Math.abs(t - x) <= near && (bx === null || Math.abs(t - x) < Math.abs(bx - x))) bx = t; });
+    [o.top, o.top + o.height / 2, o.bottom].forEach(function(t){ if (snapY && Math.abs(t - y) <= near && (by === null || Math.abs(t - y) < Math.abs(by - y))) by = t; });
+  });
+  return { x: bx === null ? x : bx, y: by === null ? y : by };
+}
+function rgPoint(e){ var r = rgSlide(); return { x: e.clientX, y: e.clientY, fx: rgClamp((e.clientX - r.left) / r.width), fy: rgClamp((e.clientY - r.top) / r.height) }; }
+function rgFrac(x, y){ var r = rgSlide(); return { fx: rgClamp((x - r.left) / r.width), fy: rgClamp((y - r.top) / r.height) }; }
+function rgDist(g, x, y){
+  var r = rgSlide(), ax = r.left + g.x1 * r.width, ay = r.top + g.y1 * r.height, bx = r.left + g.x2 * r.width, by = r.top + g.y2 * r.height;
+  var dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy, t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0;
+  return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+}
+function rgMsg(){ post({ ed: "guides", guides: rg.slice() }); }
+function rgShape(kind, a, e){
+  var p = rgPoint(e);
+  if (kind === "h") { var sy = rgSnap(p.x, p.y, false, true); var f = rgFrac(sy.x, sy.y); return { slide: st.slide, kind: "h", x1: 0, y1: f.fy, x2: 1, y2: f.fy }; }
+  if (kind === "v") { var sx = rgSnap(p.x, p.y, true, false); var g = rgFrac(sx.x, sx.y); return { slide: st.slide, kind: "v", x1: g.fx, y1: 0, x2: g.fx, y2: 1 }; }
+  var s = rgSnap(p.x, p.y, true, true), q = rgFrac(s.x, s.y);
+  return { slide: st.slide, kind: "diag", x1: a.fx, y1: a.fy, x2: q.fx, y2: q.fy };
+}
+function rgDown(e){
+  var u = 1 / (st.k || 1);
+  // Close to a guide already drawn on this slide: take it away.
+  for (var i = rg.length - 1; i >= 0; i--) {
+    if (rg[i].slide === st.slide && rgDist(rg[i], e.clientX, e.clientY) <= 8 * u) { rg.splice(i, 1); drawRg(); rgMsg(); e.preventDefault(); return; }
+  }
+  if (rg.length >= RG_MAX) { e.preventDefault(); return; }
+  var p = rgPoint(e), s = rgSnap(p.x, p.y, true, true), a = rgFrac(s.x, s.y);
+  rgDrag = { kind: rgTool, a: a, shape: null };
+  rgDrag.shape = rgShape(rgTool, a, e);
+  drawRg(rgDrag.shape);
+  e.preventDefault();
+}
+function rgMove(e){ rgDrag.shape = rgShape(rgDrag.kind, rgDrag.a, e); drawRg(rgDrag.shape); e.preventDefault(); }
+function rgUp(){
+  var d = rgDrag, g = d.shape;
+  rgDrag = null;
+  var r = rgSlide(), len = Math.hypot((g.x2 - g.x1) * r.width, (g.y2 - g.y1) * r.height);
+  if (g.kind !== "diag" || len > 12 / (st.k || 1)) rg.push(g);
+  drawRg();
+  rgMsg();
+}
+window.addEventListener("resize", function(){ drawRg(); });
 
 // ---------- the app's side ----------
 
@@ -705,7 +785,11 @@ function command(m){
   if (m.ed === "words") st.words = m.words || {};
   else if (m.ed === "mode") setMode(m.mode);
   else if (m.ed === "slide") goSlide(m.slide);
-  else if (m.ed === "scale") { st.k = m.k || 1; drawBox(); }
+  else if (m.ed === "scale") { st.k = m.k || 1; drawBox(); drawRg(); }
+  else if (m.ed === "guides") { rg = (m.guides || []).slice(0, RG_MAX); drawRg(); }
+  else if (m.ed === "guideShow") { rgShow = m.on !== false; drawRg(); }
+  else if (m.ed === "guideTool") { rgTool = m.tool === "h" || m.tool === "v" || m.tool === "diag" ? m.tool : ""; document.documentElement.classList.toggle("ed-guide", !!rgTool && st.mode === "edit"); }
+  else if (m.ed === "guideClear") { rg = rg.filter(function(g){ return g.slide !== st.slide; }); drawRg(); rgMsg(); }
   else if (m.ed === "select") { var l = byId[m.id]; select(l ? l.el : null); }
   else if (m.ed === "parent") { if (st.sel) { var g = groupOf(st.sel); if (g) { if (!g.getAttribute("data-ed-id")) { var id = "l" + (++seq); g.setAttribute("data-ed-id", id); byId[id] = { el: g, slide: st.slide }; original[id] = snapshot(g); layersMsg(); } select(g); } } }
   else if (m.ed === "text") { if (st.sel) startText(st.sel); }
@@ -753,7 +837,8 @@ export type FrameMessage =
   | { ed: "history"; changes: number; undo: boolean; redo: boolean }
   | { ed: "texting"; on: boolean }
   | { ed: "key"; key: string; shift: boolean; mod: boolean }
-  | { ed: "page"; req: number; html: string };
+  | { ed: "page"; req: number; html: string }
+  | { ed: "guides"; guides: ReviewGuide[] };
 
 export interface FrameLayer {
   id: string;
@@ -822,6 +907,10 @@ export type FrameCommand =
   | { ed: "adding"; on: boolean }
   | { ed: "duplicate" }
   | { ed: "remove" }
+  | { ed: "guides"; guides: ReviewGuide[] }
+  | { ed: "guideShow"; on: boolean }
+  | { ed: "guideTool"; tool: "h" | "v" | "diag" | "" }
+  | { ed: "guideClear" }
   | { ed: "set"; id: string; patch: LayerPatch }
   | { ed: "undo" }
   | { ed: "redo" }
