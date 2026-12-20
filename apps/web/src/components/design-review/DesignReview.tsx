@@ -3,9 +3,12 @@ import {
   type ReviewGuide,
   useAddReviewNote,
   useAddVoiceReviewNote,
+  useAdoptProposal,
+  useArchiveVersion,
   useDecideVideoReview,
   useDeleteReviewNote,
   useDesignSource,
+  useDiscardProposal,
   useSaveDesign,
   useSaveGuides,
   type VideoReview,
@@ -211,6 +214,14 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const decide = useDecideVideoReview(org.id, review.id);
   const save = useSaveDesign(org.id, review.id);
   const saveGuides = useSaveGuides(org.id, review.id);
+  const adopt = useAdoptProposal(org.id, review.id);
+  const discardProposal = useDiscardProposal(org.id, review.id);
+  const archiveVersion = useArchiveVersion(org.id, review.id);
+  // An agent's proposal laid beside the piece, a version to set aside, and the versions set aside shown
+  // (docs/adr/doug-0010-design-review.md, addendum 2026-12-20, part 2).
+  const [proposalId, setProposalId] = useState<string | null>(null);
+  const [confirmArchive, setConfirmArchive] = useState<number | null>(null);
+  const [archivedOpen, setArchivedOpen] = useState(false);
   const failed = () => toast.show(w.failed, "error");
   const voiceFailed = (e: unknown) => toast.show(voiceFailure(w, e) ?? w.failed, "error");
 
@@ -241,12 +252,18 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const isLatest = version === latest;
   const open = isLatest && review.status === "in_review";
   const canEdit = Boolean(shown?.source) && open;
+  const proposals = review.proposals ?? [];
+  // The proposal shown on the stage, over the newest version under the curtain; comments and edits wait meanwhile.
+  const proposalView =
+    mode === "comment" && isLatest ? (proposals.find((p) => p.id === proposalId && !p.stale) ?? null) : null;
+  const versionsShown = review.versions.filter((v) => !v.archived || v.version === version);
+  const versionsArchived = review.versions.filter((v) => v.archived);
   // The live page shows while editing, for a version made by hand (no pictures), and while edits wait to be saved.
-  const live = Boolean(shown?.source) && (mode === "edit" || pages.length === 0 || dirty);
+  const live = !proposalView && Boolean(shown?.source) && (mode === "edit" || pages.length === 0 || dirty);
   const source = useDesignSource(org.id, review.id, version, live);
   const page = useMemo(() => (source.data ? editorPage(source.data) : ""), [source.data]);
   const { url: frameUrl, failed: frameFailed } = usePageUrl(page, ready);
-  const count = Math.max(1, pages.length || frameSlides);
+  const count = proposalView ? Math.max(1, proposalView.pages.length) : Math.max(1, pages.length || frameSlides);
   // Whole-piece notes first, then slide by slide (a stable sort keeps the order they were written in).
   const notes = review.notes.filter((n) => n.version === version).sort((a, b) => (a.page ?? 0) - (b.page ?? 0));
   const pinned = notes.filter((n) => n.page !== null);
@@ -649,15 +666,29 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
         : null;
   const pageUrl = (v: number, n: number, wPx?: number) =>
     api.videoReviews?.pageUrl?.(org.id, review.id, v, n, wPx ? { w: wPx } : undefined) ?? "";
-  const slideKey = `${version}:${slide}`;
-  const slideRemoved = Boolean(shown?.missingPages?.includes(slide)) || Boolean(slideFailed[slideKey]);
+  const proposalUrl = (id: string, n: number, wPx?: number) =>
+    api.videoReviews?.proposalPageUrl?.(org.id, review.id, id, n, wPx ? { w: wPx } : undefined) ?? "";
+  const slideKey = proposalView ? `p:${proposalView.id}:${slide}` : `${version}:${slide}`;
+  const slideRemoved = proposalView
+    ? Boolean(slideFailed[slideKey])
+    : Boolean(shown?.missingPages?.includes(slide)) || Boolean(slideFailed[slideKey]);
+  const hasSlide = proposalView ? Boolean(proposalView.pages[slide - 1]) : Boolean(pages[slide - 1]);
+  const slideSrc = (wPx?: number) =>
+    proposalView ? proposalUrl(proposalView.id, slide, wPx) : pageUrl(version, slide, wPx);
   const slideIsLoaded = Boolean(slideLoaded[slideKey]);
   const slideNotes = (n: number) => notes.filter((x) => x.page === n && !x.sent).length;
   const editTitle = !shown?.source ? d.noSource : !open ? d.editClosed : undefined;
 
   // The slide laid over the same slide of the version before it, under a draggable curtain.
-  const older = live || slideRemoved || !pages[slide - 1] ? null : previousVersion(review.versions, version, slide);
-  const comparing = compare && mode === "comment" && older !== null;
+  // A version set aside is never compared with; a proposal is compared with the version it would follow.
+  const comparable = review.versions.filter((v) => !v.archived);
+  const older =
+    live || slideRemoved || !hasSlide
+      ? null
+      : proposalView
+        ? previousVersion(comparable, version + 1, slide)
+        : previousVersion(comparable, version, slide);
+  const comparing = older !== null && mode === "comment" && (proposalView !== null || compare);
 
   const pins = [
     ...notes
@@ -714,7 +745,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
           onValueChange={(v) => setZoom(Number(v))}
           options={ZOOMS.map((z) => ({ value: String(z), label: z === 1 ? d.fit : `${z * 100}%` }))}
         />
-        {mode === "comment" && older && (
+        {mode === "comment" && older && !proposalView && (
           <Button
             size="sm"
             variant="ghost"
@@ -782,7 +813,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                 </div>
               )}
             </>
-          ) : pages[slide - 1] ? (
+          ) : hasSlide ? (
             slideRemoved ? (
               <div className="dr-loading" role="alert">
                 <Icon name="image" />
@@ -791,10 +822,10 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
             ) : (
               <>
                 <img
-                  key={`${version}:${slide}:${zoom > 1 ? "full" : "preview"}`}
+                  key={`${slideKey}:${zoom > 1 ? "full" : "preview"}`}
                   className="dr-picture"
-                  src={pageUrl(version, slide, zoom > 1 ? undefined : 1200)}
-                  alt={d.slideShort(slide)}
+                  src={slideSrc(zoom > 1 ? undefined : 1200)}
+                  alt={proposalView ? d.proposalSlide(slide) : d.slideShort(slide)}
                   draggable={false}
                   onLoad={(e) => {
                     setSlideLoaded((prev) => (prev[slideKey] ? prev : { ...prev, [slideKey]: true }));
@@ -821,11 +852,13 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
               className="dr-compare"
               role="slider"
               tabIndex={0}
-              aria-label={d.curtain}
+              aria-label={proposalView ? d.proposalCurtain : d.curtain}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(curtain * 100)}
-              aria-valuetext={d.curtainText(older.version, version)}
+              aria-valuetext={
+                proposalView ? d.proposalCurtainText(older.version) : d.curtainText(older.version, version)
+              }
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId);
                 setCurtain(curtainAt(e.clientX, e.currentTarget.getBoundingClientRect()));
@@ -855,7 +888,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                 V{older.version}
               </span>
               <span className="dr-compare__tag" data-side="newer" data-hidden={curtain > 0.88 || undefined}>
-                V{version}
+                {proposalView ? d.proposalTag : `V${version}`}
               </span>
               <span className="dr-compare__line" style={{ left: `${curtain * 100}%` }}>
                 <span className="dr-compare__grip" aria-hidden="true">
@@ -864,7 +897,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
               </span>
             </div>
           )}
-          {mode === "comment" && !slideRemoved && !comparing && (
+          {mode === "comment" && !slideRemoved && !comparing && !proposalView && (
             <div
               className="dr-hit"
               data-noting={open || undefined}
@@ -1063,7 +1096,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
             <Chip tone={TONE[review.status]} icon={ICON[review.status]}>
               {w.status[review.status]}
             </Chip>
-            {review.versions.length > 1 ? (
+            {versionsShown.length > 1 ? (
               <Segmented
                 label={w.versionsLabel}
                 size="sm"
@@ -1071,9 +1104,10 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                 onValueChange={(v) => {
                   if (dirty) return;
                   leaveDraft();
+                  setProposalId(null);
                   setVersion(Number(v));
                 }}
-                options={review.versions.map((v) => ({ value: String(v.version), label: w.version(v.version) }))}
+                options={versionsShown.map((v) => ({ value: String(v.version), label: w.version(v.version) }))}
               />
             ) : (
               <span className="vr-muted">{w.version(review.version)}</span>
@@ -1105,6 +1139,13 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
               </Button>
             )}
           </div>
+          {!isLatest && shown && !shown.archived && !dirty && (
+            <div className="dr-acts">
+              <Button size="sm" variant="ghost" icon="archiveBox" onClick={() => setConfirmArchive(shown.version)}>
+                {d.discardVersion}
+              </Button>
+            </div>
+          )}
           {shown?.editedBy && <p className="vr-muted">{d.editedBy(shown.editedBy.name)}</p>}
           {shown?.note && (
             <p className="vr-muted">
@@ -1144,6 +1185,84 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
             </div>
           )}
         </div>
+
+        {proposals.length > 0 && (
+          <section className="vr-notes dr-proposals" aria-label={d.proposalsTitle}>
+            <h2 className="vr-notes__title">
+              {d.proposalsTitle} <span className="vr-muted">{proposals.length}</span>
+            </h2>
+            <p className="vr-muted">{d.proposalWhy}</p>
+            <ul className="dr-proposals__list">
+              {proposals.map((p) => {
+                const showing = proposalView?.id === p.id;
+                return (
+                  <li key={p.id} className="dr-proposal" data-active={showing || undefined}>
+                    <p className="dr-proposal__summary">{p.summary}</p>
+                    <p className="vr-muted">
+                      {p.stale ? d.proposalStale(p.baseVersion) : d.proposalOn(p.baseVersion)}
+                      {p.noteId ? ` · ${d.proposalAnswers}` : ""}
+                    </p>
+                    <div className="dr-acts">
+                      {!p.stale && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon="swap"
+                          aria-pressed={showing}
+                          disabled={dirty}
+                          onClick={() => {
+                            leaveDraft();
+                            setMode("comment");
+                            setVersion(latest);
+                            setCurtain(CURTAIN_START);
+                            setProposalId(showing ? null : p.id);
+                          }}
+                        >
+                          {showing ? d.proposalHide : d.proposalSee}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        loading={discardProposal.isPending && discardProposal.variables === p.id}
+                        onClick={() =>
+                          discardProposal.mutate(p.id, {
+                            onSuccess: () => {
+                              if (showing) setProposalId(null);
+                              toast.show(d.proposalDiscarded);
+                            },
+                            onError: failed,
+                          })
+                        }
+                      >
+                        {d.discardProposal}
+                      </Button>
+                      {!p.stale && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          icon="check"
+                          disabled={dirty}
+                          loading={adopt.isPending && adopt.variables === p.id}
+                          onClick={() =>
+                            adopt.mutate(p.id, {
+                              onSuccess: () => {
+                                setProposalId(null);
+                                toast.show(d.adopted);
+                              },
+                              onError: failed,
+                            })
+                          }
+                        >
+                          {d.adopt}
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         <section className="vr-notes" aria-label={w.notesTitle}>
           <h2 className="vr-notes__title">
@@ -1274,6 +1393,45 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
           </div>
         )}
 
+        {versionsArchived.length > 0 && (
+          <section className="dr-archived" aria-label={d.archivedVersions(versionsArchived.length)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={archivedOpen ? "chevronDown" : "chevronRight"}
+              aria-expanded={archivedOpen}
+              onClick={() => setArchivedOpen((o) => !o)}
+            >
+              {d.archivedVersions(versionsArchived.length)}
+            </Button>
+            {archivedOpen && (
+              <ul className="dr-archived__list">
+                {versionsArchived.map((v) => (
+                  <li key={v.version} className="dr-archived__row">
+                    <span className="dr-archived__name">
+                      <b>{w.version(v.version)}</b>
+                      {v.note ? <span className="vr-muted"> · {v.note}</span> : null}
+                    </span>
+                    <Button
+                      size="sm"
+                      icon="undo"
+                      loading={archiveVersion.isPending && archiveVersion.variables?.version === v.version}
+                      onClick={() =>
+                        archiveVersion.mutate(
+                          { version: v.version, archived: false },
+                          { onSuccess: () => toast.show(d.versionRestored(v.version)), onError: failed },
+                        )
+                      }
+                    >
+                      {d.restoreVersion}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
         {review.sender && review.sender.id === me.user.id && review.status !== "approved" && (
           <SendNextVersion review={review} />
         )}
@@ -1308,6 +1466,41 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
           <Button onClick={() => setDiscarding(false)}>{w.cancel}</Button>
           <Button variant="danger" onClick={discard}>
             {d.discard}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+      <Dialog
+        open={confirmArchive !== null}
+        onOpenChange={(o) => {
+          if (!o) setConfirmArchive(null);
+        }}
+        title={d.discardVersionTitle(confirmArchive ?? 0)}
+        description={d.discardVersionText}
+        closeLabel={w.cancel}
+        width={420}
+      >
+        <DialogFooter>
+          <Button onClick={() => setConfirmArchive(null)}>{w.cancel}</Button>
+          <Button
+            variant="danger"
+            loading={archiveVersion.isPending}
+            onClick={() => {
+              const n = confirmArchive;
+              if (n === null) return;
+              archiveVersion.mutate(
+                { version: n, archived: true },
+                {
+                  onSuccess: () => {
+                    setConfirmArchive(null);
+                    setVersion(latest);
+                    toast.show(d.versionDiscarded(n));
+                  },
+                  onError: failed,
+                },
+              );
+            }}
+          >
+            {d.discardVersion}
           </Button>
         </DialogFooter>
       </Dialog>

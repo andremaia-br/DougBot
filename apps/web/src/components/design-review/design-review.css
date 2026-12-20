@@ -468,3 +468,59 @@
     height: 64px;
   }
 }
+
+/* An agent's proposals beside the piece, and the versions set aside (doug-0010, addendum 2026-12-20, part 2). */
+.dr-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.dr-proposals__list,
+.dr-archived__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dr-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.dr-proposal[data-active] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+.dr-proposal p {
+  margin: 0;
+}
+.dr-proposal__summary {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.dr-archived {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.dr-archived__list {
+  align-self: stretch;
+}
+.dr-archived__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.dr-archived__name {
+  min-width: 0;
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}

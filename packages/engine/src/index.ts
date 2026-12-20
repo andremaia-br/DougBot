@@ -273,6 +273,7 @@ export * from "./delivery-approvals";
 export * from "./design-check";
 export * from "./design-delivery";
 export * from "./design-edit";
+export * from "./design-proposals";
 export * from "./design-reviews";
 export * from "./desktop";
 export * from "./desktop/person-apps";

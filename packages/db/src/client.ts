@@ -672,6 +672,30 @@ export const EXTRA_COLUMNS = [
   `ALTER TABLE "video_review_notes" ADD COLUMN IF NOT EXISTS "page" integer`,
   // The reviewer's straight guides over a design piece's slides (docs/adr/doug-0010-design-review.md §10).
   `ALTER TABLE "video_reviews" ADD COLUMN IF NOT EXISTS "guides_json" jsonb NOT NULL DEFAULT '[]'::jsonb`,
+  // A design version a person set aside (docs/adr/doug-0010-design-review.md, addendum 2026-12-20, part 2): hidden from
+  // the list and the comparison, never deleted, restored by clearing it.
+  `ALTER TABLE "video_review_versions" ADD COLUMN IF NOT EXISTS "archived_at" timestamp with time zone`,
+  `ALTER TABLE "video_review_versions" ADD COLUMN IF NOT EXISTS "archived_by" text`,
+  // An agent's proposed change to a design piece, kept apart from its versions until a person adopts it (same addendum).
+  `CREATE TABLE IF NOT EXISTS "design_proposals" (
+    "id" uuid PRIMARY KEY,
+    "org_id" uuid NOT NULL REFERENCES "organizations"("id") ON DELETE CASCADE,
+    "review_id" uuid NOT NULL REFERENCES "video_reviews"("id") ON DELETE CASCADE,
+    "note_id" uuid,
+    "agent_id" uuid REFERENCES "agents"("id") ON DELETE SET NULL,
+    "base_version" integer NOT NULL,
+    "kind" text NOT NULL,
+    "summary" text NOT NULL DEFAULT '',
+    "edits" jsonb NOT NULL DEFAULT '[]'::jsonb,
+    "pages" jsonb NOT NULL DEFAULT '[]'::jsonb,
+    "source_artifact_id" uuid NOT NULL,
+    "status" text NOT NULL DEFAULT 'open',
+    "adopted_version" integer,
+    "decided_by" text REFERENCES "users"("id") ON DELETE SET NULL,
+    "decided_at" timestamp with time zone,
+    "created_at" timestamp with time zone NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS "design_proposals_review_id_status_index" ON "design_proposals" ("review_id", "status")`,
   // What follows an approval of a design piece at the approval portal (docs/adr/doug-0010-design-review.md §8).
   `ALTER TABLE "video_reviews" ADD COLUMN IF NOT EXISTS "portal_client" text`,
   `ALTER TABLE "video_reviews" ADD COLUMN IF NOT EXISTS "portal_card" text`,

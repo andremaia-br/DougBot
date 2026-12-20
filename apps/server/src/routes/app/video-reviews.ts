@@ -1,6 +1,7 @@
 import {
   addReviewNote,
   addVoiceReviewNote,
+  adoptDesignProposal,
   DESIGN_GUIDES,
   DESIGN_PAGES,
   DESIGN_SOURCE_BYTES,
@@ -9,6 +10,7 @@ import {
   designPage,
   designPagesZip,
   designSource,
+  discardDesignProposal,
   dismissVideoReview,
   getMembership,
   getReviewTimeline,
@@ -17,6 +19,7 @@ import {
   listVideoTemplates,
   NotFoundError,
   POST_CAPTION_CHARS,
+  proposalPage,
   REVIEW_NOTE_ATTACHMENTS,
   REVIEW_NOTE_CHARS,
   REVIEW_NOTE_KINDS,
@@ -27,6 +30,7 @@ import {
   saveDesignGuides,
   sendPersonWork,
   sendPostToClient,
+  setDesignVersionArchived,
   setReviewPost,
   setReviewWhatsApp,
   submitEditorVideo,
@@ -74,6 +78,7 @@ const Timeline = z.record(z.string(), z.unknown()).openapi("VideoTimeline", {
 const TaskParams = OrgParams.extend({ issueId: z.uuid() });
 const SENDS = { limit: 30, windowMs: 60_000 };
 const NoteParams = ReviewParams.extend({ noteId: z.uuid() });
+const ProposalParams = ReviewParams.extend({ proposalId: z.uuid() });
 
 const Who = z.object({ id: z.string(), name: z.string() });
 
@@ -253,9 +258,28 @@ const Review = Summary.extend({
       hasTimeline: z
         .boolean()
         .openapi({ description: "The version's edit was kept as a timeline (`…/versions/{version}/timeline`)." }),
+      archived: z.boolean().openapi({
+        description: "A person set it aside: out of the list and the comparison until restored (never deleted).",
+      }),
       createdAt: z.string(),
     }),
   ),
+  proposals: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        baseVersion: z.number().int(),
+        noteId: z.uuid().nullable(),
+        kind: z.enum(["edits", "page"]),
+        summary: z.string(),
+        pages: z.array(z.uuid()).openapi({ description: "Its slides (`…/design-proposals/{id}/pages/{page}`)." }),
+        stale: z
+          .boolean()
+          .openapi({ description: "Made on an older version, or the piece left review: discard only." }),
+        createdAt: z.string(),
+      }),
+    )
+    .openapi({ description: "A design piece's open proposals from its agent, not versions until adopted." }),
   notes: z.array(Note),
   decidedBy: Who.nullable(),
   decidedAt: z.string().nullable(),
@@ -602,6 +626,102 @@ export function videoReviewRoutes(deps: AppDeps) {
       if (!(await allowed(`design-edit:${user.id}`, EDITS))) return apiError(c, 429, "rate_limited", "Slow down");
       const { orgId, reviewId } = c.req.valid("param");
       return c.json(await saveDesignEdit(reviews(), user.id, orgId, reviewId, c.req.valid("json")), 200);
+    },
+  );
+  // An agent's proposals beside the piece, and versions set aside (docs/adr/doug-0010-design-review.md, addendum
+  // 2026-12-20, part 2): whoever sees the review decides them, as the review's other actions.
+  app.get("/organizations/:orgId/video-reviews/:reviewId/design-proposals/:proposalId/pages/:page", async (c) => {
+    const page = Number(c.req.param("page"));
+    if (!Number.isInteger(page) || page < 1) throw new ValidationError("Bad slide", "video_review.bad_page");
+    const rawW = c.req.query("w");
+    const width = rawW ? Number(rawW) : undefined;
+    if (width !== undefined && (!Number.isFinite(width) || width <= 0)) {
+      throw new ValidationError("Bad width", "video_review.bad_width");
+    }
+    const picture = await proposalPage(
+      reviews(),
+      c.get("user").id,
+      c.req.param("orgId"),
+      c.req.param("reviewId"),
+      c.req.param("proposalId"),
+      page,
+      width !== undefined ? { width: Math.round(width) } : {},
+    );
+    return c.body(picture.body as Uint8Array<ArrayBuffer>, 200, {
+      "content-type": picture.contentType,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox",
+      "cache-control": "private, max-age=3600",
+    });
+  });
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/video-reviews/{reviewId}/design-proposals/{proposalId}/adopt",
+      tags,
+      security,
+      summary: "Adopt an agent's proposal: it becomes the piece's next version, and the agent is told",
+      description:
+        "409 `design_proposal.stale` when a newer version arrived after it was made, `design_proposal.decided` once decided, `video_review.not_open` once the piece left review.",
+      request: { params: ProposalParams },
+      responses: { 200: json(Summary), ...errors, 429: errorResponse("Too many (`rate_limited`)") },
+    }),
+    async (c) => {
+      const user = c.get("user");
+      if (!(await allowed(`design-edit:${user.id}`, EDITS))) return apiError(c, 429, "rate_limited", "Slow down");
+      const { orgId, reviewId, proposalId } = c.req.valid("param");
+      return c.json(await adoptDesignProposal(reviews(), user.id, orgId, reviewId, proposalId), 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/video-reviews/{reviewId}/design-proposals/{proposalId}/discard",
+      tags,
+      security,
+      summary: "Discard an agent's proposal: it leaves the piece (no version, nothing queued), and the agent is told",
+      request: { params: ProposalParams },
+      responses: {
+        200: json(z.object({ discarded: z.literal(true) })),
+        ...errors,
+        429: errorResponse("Too many (`rate_limited`)"),
+      },
+    }),
+    async (c) => {
+      const user = c.get("user");
+      if (!(await allowed(`design-edit:${user.id}`, EDITS))) return apiError(c, 429, "rate_limited", "Slow down");
+      const { orgId, reviewId, proposalId } = c.req.valid("param");
+      return c.json(await discardDesignProposal(reviews(), user.id, orgId, reviewId, proposalId), 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/video-reviews/{reviewId}/versions/{version}/archived",
+      tags,
+      security,
+      summary: "Set a design version aside (hidden, never deleted) or bring it back",
+      description: "409 `video_review.current_version` for the newest version; 404 for a video.",
+      request: { params: VersionParams, body: body(z.object({ archived: z.boolean() })) },
+      responses: {
+        200: json(z.object({ version: z.number().int(), archived: z.boolean() })),
+        ...errors,
+        429: errorResponse("Too many (`rate_limited`)"),
+      },
+    }),
+    async (c) => {
+      const user = c.get("user");
+      if (!(await allowed(`design-edit:${user.id}`, EDITS))) return apiError(c, 429, "rate_limited", "Slow down");
+      const { orgId, reviewId, version } = c.req.valid("param");
+      const done = await setDesignVersionArchived(
+        reviews(),
+        user.id,
+        orgId,
+        reviewId,
+        version,
+        c.req.valid("json").archived,
+      );
+      return c.json(done, 200);
     },
   );
   app.openapi(

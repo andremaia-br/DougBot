@@ -157,3 +157,31 @@ by hand in the editor could be lost in the rewrite. The server's browser that ch
   hide them. They are overlay (`data-ed-ui`), so the page handed back never has a trace of them.
 - **"Redo this layer" needs nothing new**: it is a note on the slide (kind `layout`) that names the layer, so the
   decision message hands it to the agent, which edits by layer (§Addendum 2026-12-09, part 2).
+
+## Addendum 2026-12-20, part 2: the agent's proposals, and versions set aside
+
+Every round of changes left a version behind, rejected ones too, and the queue grew with them. The owner asked for
+neither.
+
+1. **A proposal is not a version.** `propose_design_edit` (beside `send_design_for_review`, the same offer and run
+   policy as `edit_design`) makes a change for the team to look at: by layer, applied on the server to the newest
+   version's page as `edit_design` does (text, color, size, position, a layer swapped or adjusted), or a whole new page
+   the agent drew with its slides. It is kept apart (`design_proposals`, created by `EXTRA_COLUMNS`): its page and
+   slides, the version it was made from (`base_version`), the note it answers (`note_id`, optional) and a summary. No
+   version is made and nothing enters the queue. Only for a piece whose newest version has a page: a piece of pictures
+   alone and a video take none. At most five wait on one piece (`DESIGN_PROPOSALS_OPEN`).
+2. **Adopt or discard, beside the piece.** Reading the review returns its open `proposals`; the apps lay one over the
+   newest version under the comparison's curtain. `POST …/design-proposals/{id}/adopt` makes it the next version by
+   the same insert a new version takes (its summary as what changed, the piece in review again, unsent notes moved
+   along, the note it answered marked sent); `POST …/discard` marks it discarded (it leaves every list) and moves its
+   files to the Drive's trash. A proposal made on an older version is `stale`: adopting it is refused
+   (`design_proposal.stale`), discarding is not. Slides at `GET …/design-proposals/{id}/pages/{page}`. Same access as
+   the review's other actions (every member, doug-0014).
+3. **A version is set aside, never deleted.** `PUT …/versions/{version}/archived` sets or clears
+   `video_review_versions.archived_at`/`archived_by`. A version set aside leaves the list of versions, the comparison
+   and the piece's cover; its files and notes stay, and Restaurar brings it back. The newest version (the one in
+   review, or the approved one) is refused (`video_review.current_version`).
+4. **The agent is told** in the review's conversation, as the person, the way a decision reaches it
+   (`tellReviewAgent`: the message, then a notice when no run of it works there): adopted (its version and page),
+   discarded (the version that stands), a version set aside or restored. The messages carry `meta.designProposal` or
+   `meta.designVersion`.

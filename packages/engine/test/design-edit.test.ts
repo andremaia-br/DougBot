@@ -225,13 +225,15 @@ describe("edit_design", () => {
     };
     const names = async (d: VideoReviewDeps) =>
       (await createDesignReviewToolSource(d).tools({ ...ctx(), background: false } as never)).map((t) => t.name);
-    expect(await names(base)).toEqual(["send_design_for_review"]);
+    expect(await names(base)).toEqual(["send_design_for_review", "propose_design_edit"]);
     expect(await names({ ...base, pageMeasurer: { measurePage: async () => null } })).toEqual([
       "send_design_for_review",
+      "propose_design_edit",
     ]);
     expect(await names({ ...base, pageMeasurer: fakeBrowser().measurer })).toEqual([
       "send_design_for_review",
       "edit_design",
+      "propose_design_edit",
     ]);
   });
 });

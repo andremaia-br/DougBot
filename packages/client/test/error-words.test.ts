@@ -554,6 +554,17 @@ const PLAIN_LINE = new Set([
   "editor_delivery.not_video",
   "editor_delivery.nothing_to_retry",
   "editor_delivery.with_client",
+  // An agent's proposals and versions set aside (doug-0010, addendum 2026-12-20, part 2): the agent reads its own
+  // refusals, and the screen hides Adotar on a stale proposal and Descartar on the current version.
+  "design_proposal.bad_input",
+  "design_proposal.closed",
+  "design_proposal.decided",
+  "design_proposal.no_page",
+  "design_proposal.no_summary",
+  "design_proposal.not_design",
+  "design_proposal.stale",
+  "design_proposal.too_many",
+  "video_review.current_version",
   "video_review.bad_attachment",
   "video_review.bad_guide",
   "video_review.bad_kind",
