@@ -1027,7 +1027,10 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
           ))}
         </ol>
       )}
-      <p className="vr-muted vr-keys">{mode === "edit" ? d.editKeys : open ? d.keys : w.keysClosed}</p>
+      {/* "E edita" only where E opens the editor: a version that is only pictures (a PDF or Office file) has no page to edit. */}
+      <p className="vr-muted vr-keys">
+        {mode === "edit" ? d.editKeys : !open ? w.keysClosed : canEdit ? d.keys : d.keysNoEdit}
+      </p>
     </div>
   );
 
