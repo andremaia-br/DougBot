@@ -49,17 +49,23 @@ test("duplicate puts a selected copy right after, undo removes it and redo bring
   const { cmd, document, last, layers } = await run();
   cmd({ ed: "select", id: "l1" });
   cmd({ ed: "duplicate" });
-  expect(document.querySelectorAll("[data-layer=titulo]").length).toBe(2);
+  expect(document.querySelectorAll("[data-layer^=titulo]").length).toBe(2);
   expect(layers().length).toBe(3);
-  const copy = document.querySelectorAll("[data-layer=titulo]")[1] as unknown as HTMLElement;
+  const copy = document.querySelectorAll("[data-layer^=titulo]")[1] as unknown as HTMLElement;
   expect(copy.getAttribute("data-ed-id")).not.toBe("l1");
   expect(copy.style.translate).toBe("24px 24px");
   expect(last("selected").info.id).toBe(copy.getAttribute("data-ed-id"));
+  expect(copy.getAttribute("data-layer")).toBe("titulo (copy)");
+  expect(
+    layers()
+      .map((l) => l.name)
+      .sort(),
+  ).toEqual(["selo", "titulo", "titulo (copy)"]);
   cmd({ ed: "undo" });
-  expect(document.querySelectorAll("[data-layer=titulo]").length).toBe(1);
+  expect(document.querySelectorAll("[data-layer^=titulo]").length).toBe(1);
   expect(layers().length).toBe(2);
   cmd({ ed: "redo" });
-  expect(document.querySelectorAll("[data-layer=titulo]").length).toBe(2);
+  expect(document.querySelectorAll("[data-layer^=titulo]").length).toBe(2);
   expect(layers().length).toBe(3);
 });
 

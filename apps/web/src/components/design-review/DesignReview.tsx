@@ -286,7 +286,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
         case "boot":
           send({
             ed: "words",
-            words: { text: s.d.text, photo: s.d.photo, shape: s.d.shape, logo: "Logo" },
+            words: { text: s.d.text, photo: s.d.photo, shape: s.d.shape, logo: "Logo", copy: s.d.copy },
           });
           return;
         case "ready":

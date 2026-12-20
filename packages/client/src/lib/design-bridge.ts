@@ -436,6 +436,7 @@ function duplicate(){
     [copy].concat(Array.prototype.slice.call(copy.querySelectorAll("[data-ed-id]"))).forEach(function(n){ n.removeAttribute("data-ed-id"); });
     var id = "l" + (++seq);
     copy.setAttribute("data-ed-id", id);
+    copy.setAttribute("data-layer", nameOf(el, kindOf(el)) + " " + words("copy", "(copy)"));
     el.parentNode.insertBefore(copy, el.nextSibling);
     var t = transformOf(copy); t.x += 24; t.y += 24; setTransform(copy, t);
     byId[id] = { el: copy, slide: from.slide };
