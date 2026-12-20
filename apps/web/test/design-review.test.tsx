@@ -137,7 +137,7 @@ test("a tap on the slide opens a note there; saving sends its slide", async () =
   expect(calls).toContain("note:1:título maior");
 });
 
-test("Editar stays locked on pictures only and once decided", async () => {
+test("Editar shows only for a version with a page to edit, and stays locked once decided", async () => {
   await go(
     review({
       versions: [
@@ -154,7 +154,14 @@ test("Editar stays locked on pictures only and once decided", async () => {
       ],
     }),
   );
-  expect(screen().getByText("Esta versão é só imagem: não há o que editar.")).toBeTruthy();
+  // Only pictures (a PDF turned into slides, say): no Editar at all, rather than one that does nothing.
+  const main = screen().getByRole("main");
+  expect(within(main).queryByRole("radio", { name: "Editar" })).toBeNull();
+  expect(within(main).queryByText("Editar")).toBeNull();
+  expect(within(main).queryByText("Esta versão é só imagem: não há o que editar.")).toBeNull();
+  // The E key doesn't open an editor there either.
+  await act(async () => fireEvent.keyDown(window, { key: "e" }));
+  expect(main.querySelector(".dr-panel")).toBeNull();
   cleanup();
   await go(review({ status: "approved" }));
   expect(screen().getByText("Só a versão mais nova, em revisão, pode ser editada.")).toBeTruthy();

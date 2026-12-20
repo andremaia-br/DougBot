@@ -14,6 +14,7 @@ import {
   listVideoReviews,
   openAgentDm,
   outsideReferences,
+  type PageWork,
   previewKey,
   restoreArtifact,
   saveDesignEdit,
@@ -197,6 +198,54 @@ describe("design review", () => {
       saveDesignEdit(deps(), f.owner.id, f.org.id, sent.review.id, { baseVersion: 2, html: edited }),
     ).rejects.toThrow("not in review");
     expect((await listVideoReviews(deps(), f.owner.id, f.org.id))[0]?.medium).toBe("design");
+  });
+
+  test("an edit saved where the server has a browser for pages gets each slide pictured; without one, its page alone", async () => {
+    f = await setup();
+    const html = await page();
+    const sent = await sendDesignForReview(deps(), ctx(), {
+      pages: [(await picture("01.png")).id, (await picture("02.png")).id],
+      sourceArtifactId: html.id,
+      title: "Matrículas abertas 2027",
+    });
+    const opened: { html: string; scripts: boolean }[] = [];
+    const shots: string[] = [];
+    const pageWork = async <T>(work: (p: PageWork) => Promise<T>) =>
+      work({
+        open: async (h, scripts) => {
+          opened.push({ html: h, scripts });
+          return true;
+        },
+        eval: async (script) => (script.includes("data-dd-shot") ? 2 : null),
+        shot: async (selector) => {
+          shots.push(selector);
+          return PNG;
+        },
+      });
+    const edited = PAGE.replace("Venda", "Garanta sua vaga");
+    // The browser failed: saved all the same, as its page alone.
+    const failing = { ...deps(), pageMeasurer: { measurePage: async () => null, pageWork: async () => null } };
+    await saveDesignEdit(failing, f.owner.id, f.org.id, sent.review.id, { baseVersion: 1, html: edited });
+    // No browser for pages at all: the same.
+    await saveDesignEdit(deps(), f.owner.id, f.org.id, sent.review.id, { baseVersion: 2, html: edited });
+
+    const browser = { ...deps(), pageMeasurer: { measurePage: async () => null, pageWork } };
+    await saveDesignEdit(browser, f.owner.id, f.org.id, sent.review.id, { baseVersion: 3, html: edited });
+    // The page as saved, with its own scripts, each slide pictured whole.
+    expect(opened).toEqual([{ html: edited, scripts: true }]);
+    expect(shots).toEqual(['[data-dd-shot="0"]', '[data-dd-shot="1"]']);
+    const view = await getVideoReview(deps(), f.owner.id, f.org.id, sent.review.id);
+    expect(view.versions.map((v) => v.pages.length)).toEqual([2, 0, 0, 2]);
+    expect(view.versions[3]).toMatchObject({ version: 4, source: true });
+    expect(view.versions[3]?.editedBy?.id).toBe(f.owner.id);
+    expect((await designPage(deps(), f.owner.id, f.org.id, sent.review.id, 4, 2)).body).toEqual(PNG);
+
+    // Approved: the agent is told the slides are already pictures, not to export them again.
+    await decideVideoReview(deps(), f.owner.id, f.org.id, sent.review.id, { decision: "approve" });
+    const body = (await lastMessage())?.body ?? "";
+    expect(body).toContain("editou a V4 à mão no editor");
+    expect(body).toContain("já estão em imagem");
+    expect(body).not.toContain("exporte as lâminas dele");
   });
 
   test("the reviewer's guides stay on the review, over every version, and refuse what is not a guide", async () => {

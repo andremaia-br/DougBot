@@ -2488,6 +2488,8 @@ export interface DesignDecisionFacts {
   sourceArtifactId: string | null;
   /** A person made this version in the editor: the agent renders its slides from the page before delivering. */
   editedBy: string | null;
+  /** The version has its slides as pictures (a version made by hand, pictured by the server's browser). */
+  pictured?: boolean;
   /**
    * The portal's client, when the piece is on a Gestão card: an approval saves the slides (and the caption) on the
    * card (`savedOnCard`), or, for a version with no pictures (made by hand), the agent exports them and attaches them
@@ -2563,7 +2565,9 @@ export function decisionMessage(input: {
       "",
       `${design.editedBy} editou a V${input.version} à mão no editor. Ela é a base daqui em diante: traga o HTML com import_file artifact_id ${design.sourceArtifactId}, ${
         input.decision === "approve"
-          ? "exporte as lâminas dele e entregue a partir delas."
+          ? design.pictured
+            ? "as lâminas dela já estão em imagem na revisão (feitas pelo servidor a partir desse HTML): entregue a partir delas, sem exportar de novo."
+            : "exporte as lâminas dele e entregue a partir delas."
           : "faça os ajustes em cima dele, sem desfazer o que foi mexido."
       }`,
     );
@@ -2772,6 +2776,7 @@ export async function decideVideoReview(
     design = {
       sourceArtifactId: v?.source ?? null,
       editedBy: v?.source ? (v.editedBy ?? null) : null,
+      ...(pagesCount > 0 ? { pictured: true } : {}),
       ...(coverForVideo ? { coverForVideo: true } : {}),
       // On a Gestão card: the approval saves the piece there. Nothing goes to the client's approval portal on its own.
       portal:

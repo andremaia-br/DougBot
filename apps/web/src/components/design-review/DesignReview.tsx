@@ -653,7 +653,10 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const slideRemoved = Boolean(shown?.missingPages?.includes(slide)) || Boolean(slideFailed[slideKey]);
   const slideIsLoaded = Boolean(slideLoaded[slideKey]);
   const slideNotes = (n: number) => notes.filter((x) => x.page === n && !x.sent).length;
-  const editTitle = !shown?.source ? d.noSource : !open ? d.editClosed : undefined;
+  // Editar is there only when the version has a page to edit: a version that is only pictures (a PDF or Office file
+  // turned into slides, a person's pictures) has nothing to open, and a button that did nothing said nothing either.
+  const editable = Boolean(shown?.source);
+  const editTitle = editable && !open ? d.editClosed : undefined;
 
   // The slide laid over the same slide of the version before it, under a draggable curtain.
   const older = live || slideRemoved || !pages[slide - 1] ? null : previousVersion(review.versions, version, slide);
@@ -670,7 +673,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
     <div className="dr-stage">
       <div className="dr-bar">
         {/* A person's piece is its pictures: nothing to edit in place, so no Comentar/Editar (doug-0015). */}
-        {!review.sender && (
+        {!review.sender && editable && (
           <Segmented
             label={d.edit}
             size="sm"
