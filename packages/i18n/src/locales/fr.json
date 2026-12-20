@@ -20387,6 +20387,7 @@
       "badWidth": "Cette taille d'image n'est pas valide.",
       "fileRemoved": "Le fichier de cette version a été retiré.",
       "badTimeline": "Cette timeline du montage n'est pas valide.",
+      "badMarkup": "Ce dessin sur la diapositive n'a pas pu être enregistré. Dessinez-le à nouveau.",
       "noConversation": "La conversation d’où vient ce travail a été archivée."
     },
     "signature": {

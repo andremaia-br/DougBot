@@ -19863,6 +19863,7 @@
       "badWidth": "Dat afbeeldingsformaat is niet geldig.",
       "fileRemoved": "Het bestand van deze versie is verwijderd.",
       "badTimeline": "Die tijdlijn van de montage is niet geldig.",
+      "badMarkup": "Die tekening op de dia kon niet worden opgeslagen. Teken hem opnieuw.",
       "noConversation": "Het gesprek waar dit werk vandaan kwam is gearchiveerd."
     },
     "signature": {
