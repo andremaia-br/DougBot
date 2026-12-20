@@ -107,10 +107,10 @@ test("a text typed from the panel comes back as typed, spaces and all, and stays
 
 test("a key typed into a field of the piece is the field's: never a shortcut, never sent to the app", async () => {
   const { cmd, document, last } = await run();
-  const press = (at: EventTarget, key: string) =>
-    at.dispatchEvent(
-      new (document.defaultView as unknown as typeof globalThis).KeyboardEvent("keydown", { key, bubbles: true }),
-    );
+  const View = document.defaultView as unknown as typeof globalThis;
+  // The test window's own elements and events (not the DOM's types the app is checked against).
+  const press = (at: unknown, key: string) =>
+    (at as EventTarget).dispatchEvent(new View.KeyboardEvent("keydown", { key, bubbles: true }));
   const field = document.createElement("input");
   document.querySelector(".slide")?.appendChild(field);
   cmd({ ed: "select", id: "l2" });
