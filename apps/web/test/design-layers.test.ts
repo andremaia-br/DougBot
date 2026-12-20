@@ -91,3 +91,34 @@ test("forward and backward reorder a layer, and undo puts the order back", async
   cmd({ ed: "undo" });
   expect(z()).toBe("1");
 });
+
+test("a text typed from the panel comes back as typed, spaces and all, and stays a text while it is only a space", async () => {
+  const { cmd, last } = await run();
+  cmd({ ed: "select", id: "l1" });
+  for (const text of ["Garanta ", "Garanta sua vaga", " ", " x", "Matrículas  abertas\n2027 "]) {
+    cmd({ ed: "set", id: "l1", patch: { text, key: "text" } });
+    expect(last("selected").info.text).toBe(text);
+    expect(last("selected").info.kind).toBe("text");
+  }
+  // An undo puts the page's own words back, read from the page again.
+  cmd({ ed: "undo" });
+  expect(last("selected").info.text).toBe("Oi");
+});
+
+test("a key typed into a field of the piece is the field's: never a shortcut, never sent to the app", async () => {
+  const { cmd, document, last } = await run();
+  const View = document.defaultView as unknown as typeof globalThis;
+  // The test window's own elements and events (not the DOM's types the app is checked against).
+  const press = (at: unknown, key: string) =>
+    (at as EventTarget).dispatchEvent(new View.KeyboardEvent("keydown", { key, bubbles: true }));
+  const field = document.createElement("input");
+  document.querySelector(".slide")?.appendChild(field);
+  cmd({ ed: "select", id: "l2" });
+  const before = last("key");
+  for (const key of [" ", "e", "Backspace"]) press(field, key);
+  expect(last("key")).toBe(before);
+  // Backspace on the page itself hides the selected layer; typed in the field it did nothing.
+  expect(last("selected").info.hidden).toBe(false);
+  press(document.body, " ");
+  expect(last("key")?.key).toBe(" ");
+});

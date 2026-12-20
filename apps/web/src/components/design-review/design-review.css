@@ -112,6 +112,13 @@
 .dr-compare__older {
   pointer-events: none;
 }
+/* The older version shown from its page (made by hand, no pictures): a box the size of the board, cut like a picture. */
+.dr-compare__page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
 .dr-compare__line {
   position: absolute;
   top: 0;
@@ -673,4 +680,27 @@
   min-width: 0;
   flex: 1 1 12rem;
   overflow-wrap: anywhere;
+}
+
+/* What a proposal or a version set aside came to: a line in the panel's head, never a toast over its controls
+   (doug-0010, addendum 2026-12-20, part 3). */
+.dr-said {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.dr-said > .ac-icon {
+  color: var(--success);
+}
+/* The stage comes into view below a fixed bar when a proposal is laid on it. */
+.dr-stage {
+  scroll-margin-block: var(--space-3);
+}
+/* A version saved by hand has no pictures: its page under the curtain, shown once it fits the board. */
+.dr-compare__frame {
+  pointer-events: none;
+}
+.dr-compare__frame:not([data-ready]) {
+  visibility: hidden;
 }

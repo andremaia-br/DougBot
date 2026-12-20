@@ -10,7 +10,7 @@ import { and, type Database, eq, isNull, schema } from "@dougbot/db";
 import { type ArtifactActor, createFileArtifact, fileBytesOf, storedFileOfArtifact } from "./artifacts";
 import { caches, cachesEnabled } from "./cache";
 import { checkDesignPage, type DesignFinding, findingLines } from "./design-check";
-import { DESIGN_EDITS, editDesign } from "./design-edit";
+import { DESIGN_EDITS, editDesign, MARK_SLIDES } from "./design-edit";
 import { proposeDesignTool } from "./design-proposals";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { type DesignPreviewWidth, previewKey, previewWidthOf } from "./file-reader";
@@ -720,13 +720,38 @@ const slug = (text: string) =>
     .slice(0, 60) || "peca";
 
 /**
+ * A page saved in the editor, pictured slide by slide in the server's browser (doug-0010, addendum 2026-12-20): each
+ * `section.slide` (or `data-slide`) whole, at its own size, as the agent's slides are. Null where the server has no
+ * browser for pages, or when anything didn't work: the version then is its page alone, as before.
+ */
+export async function pictureDesignPage(
+  pageWork: NonNullable<VideoReviewDeps["pageMeasurer"]>["pageWork"] | undefined,
+  html: string,
+): Promise<Uint8Array[] | null> {
+  if (!pageWork) return null;
+  const shots = await pageWork(async (page) => {
+    if (!(await page.open(html, true))) return null;
+    const count = Number(await page.eval(MARK_SLIDES));
+    if (!Number.isInteger(count) || count < 1 || count > DESIGN_PAGES) return null;
+    const out: Uint8Array[] = [];
+    for (let i = 0; i < count; i++) {
+      const shot = await page.shot(`[data-dd-shot="${i}"]`);
+      if (!shot || shot.byteLength === 0) return null;
+      out.push(shot);
+    }
+    return out;
+  }).catch(() => null);
+  return shots && shots.length > 0 ? shots : null;
+}
+
+/**
  * A person saves what they did in the editor as the next version: the page goes into the review's conversation as
  * their file, the version is theirs (`edited_by`), and the notes they had not sent yet move along with it, so the
  * decision still carries them. Only on the newest version while it is in review: an agent working on changes would
  * otherwise build on a page that is no longer the piece.
  */
 export async function saveDesignEdit(
-  deps: Pick<VideoReviewDeps, "db" | "pubsub" | "artifacts">,
+  deps: Pick<VideoReviewDeps, "db" | "pubsub" | "artifacts" | "pageMeasurer">,
   userId: string,
   orgId: string,
   reviewId: string,
@@ -747,6 +772,9 @@ export async function saveDesignEdit(
     throw new ValidationError("The page is larger than 40 MB: use smaller photos", "video_review.page_too_large");
   }
   const next = review.version + 1;
+  // Pictured slide by slide where the server has a browser for pages, so the version reads like any other (the
+  // magnifier, a point's color, the curtain, drawing, delivery); without one, or if it fails, it stays its page alone.
+  const pictures = await pictureDesignPage(deps.pageMeasurer?.pageWork?.bind(deps.pageMeasurer), input.html);
   const file = await createFileArtifact(deps.artifacts, { type: "person", userId }, orgId, {
     title: `${review.title} V${next}`.slice(0, 200),
     name: `${slug(review.title)}-v${next}.html`,
@@ -758,6 +786,21 @@ export async function saveDesignEdit(
     placed: true,
     bytes,
   });
+  const pages: { artifactId: string }[] = [];
+  for (const [i, picture] of (pictures ?? []).entries()) {
+    const slide = String(i + 1).padStart(2, "0");
+    const made = await createFileArtifact(deps.artifacts, { type: "person", userId }, orgId, {
+      title: `${review.title} V${next} · ${slide}`.slice(0, 200),
+      name: `${slug(review.title)}-v${next}-${slide}.png`,
+      contentType: "image/png",
+      channelId: review.channelId,
+      threadId: review.threadId,
+      note: "Editada no Revisor",
+      placed: true,
+      bytes: picture,
+    });
+    pages.push({ artifactId: made.id });
+  }
   const note = cleanReviewText(input.note ?? "");
   await deps.db.transaction(async (tx) => {
     const [locked] = await tx
@@ -774,7 +817,7 @@ export async function saveDesignEdit(
       version: next,
       artifactId: file.id,
       note,
-      pages: [],
+      pages,
       sourceArtifactId: file.id,
       editedBy: userId,
     });
