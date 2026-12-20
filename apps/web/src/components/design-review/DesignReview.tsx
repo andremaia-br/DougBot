@@ -52,6 +52,7 @@ import { useNoteRecorder } from "@/components/video-review/recorder";
 import { SendNextVersion } from "@/components/video-review/SendWork";
 import type { ReviewWords } from "@/components/video-review/words";
 import { useToast } from "@/lib/toast";
+import { CURTAIN_START, curtainAt, curtainKey, olderClip, previousVersion } from "./compare";
 import { LayerPanel } from "./LayerPanel";
 import "./design-review.css";
 
@@ -186,6 +187,8 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const [slide, setSlide] = useState(1);
   const [mode, setMode] = useState<"comment" | "edit">("comment");
   const [zoom, setZoom] = useState<number>(1);
+  const [compare, setCompare] = useState(false);
+  const [curtain, setCurtain] = useState(CURTAIN_START);
   const [size, setSize] = useState(DEFAULT_SIZE);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [draftText, setDraftText] = useState("");
@@ -630,6 +633,10 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const slideNotes = (n: number) => notes.filter((x) => x.page === n && !x.sent).length;
   const editTitle = !shown?.source ? d.noSource : !open ? d.editClosed : undefined;
 
+  // The slide laid over the same slide of the version before it, under a draggable curtain.
+  const older = live || slideRemoved || !pages[slide - 1] ? null : previousVersion(review.versions, version, slide);
+  const comparing = compare && mode === "comment" && older !== null;
+
   const pins = [
     ...notes
       .filter((n) => n.page === slide && n.x !== null && n.y !== null)
@@ -685,6 +692,21 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
           onValueChange={(v) => setZoom(Number(v))}
           options={ZOOMS.map((z) => ({ value: String(z), label: z === 1 ? d.fit : `${z * 100}%` }))}
         />
+        {mode === "comment" && older && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="swap"
+            aria-pressed={comparing}
+            onClick={() => {
+              leaveDraft();
+              setCurtain(CURTAIN_START);
+              setCompare((on) => !on);
+            }}
+          >
+            {d.compareWith(older.version)}
+          </Button>
+        )}
       </div>
       {mode === "comment" && !canEdit && editTitle && shown && !review.sender && (
         <p className="vr-muted dr-hint">{editTitle}</p>
@@ -772,7 +794,56 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
               </>
             )
           ) : null}
-          {mode === "comment" && !slideRemoved && (
+          {comparing && older && (
+            // biome-ignore lint/a11y/useSemanticElements: a slider that is two pictures and a handle, not an input.
+            <div
+              className="dr-compare"
+              role="slider"
+              tabIndex={0}
+              aria-label={d.curtain}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(curtain * 100)}
+              aria-valuetext={d.curtainText(older.version, version)}
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setCurtain(curtainAt(e.clientX, e.currentTarget.getBoundingClientRect()));
+              }}
+              onPointerMove={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  setCurtain(curtainAt(e.clientX, e.currentTarget.getBoundingClientRect()));
+                }
+              }}
+              onKeyDown={(e) => {
+                const next = curtainKey(e.key, curtain, e.shiftKey);
+                if (next === null) return;
+                e.preventDefault();
+                // The page's own arrows change the slide: these move the curtain only.
+                e.stopPropagation();
+                setCurtain(next);
+              }}
+            >
+              <img
+                className="dr-picture dr-compare__older"
+                src={pageUrl(older.version, slide, zoom > 1 ? undefined : 1200)}
+                alt={d.versionSlide(older.version, slide)}
+                draggable={false}
+                style={{ clipPath: olderClip(curtain) }}
+              />
+              <span className="dr-compare__tag" data-side="older" data-hidden={curtain < 0.12 || undefined}>
+                V{older.version}
+              </span>
+              <span className="dr-compare__tag" data-side="newer" data-hidden={curtain > 0.88 || undefined}>
+                V{version}
+              </span>
+              <span className="dr-compare__line" style={{ left: `${curtain * 100}%` }}>
+                <span className="dr-compare__grip" aria-hidden="true">
+                  <Icon name="swap" size={14} />
+                </span>
+              </span>
+            </div>
+          )}
+          {mode === "comment" && !slideRemoved && !comparing && (
             <div
               className="dr-hit"
               data-noting={open || undefined}
