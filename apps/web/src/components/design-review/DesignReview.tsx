@@ -933,6 +933,8 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
         onToggle={(id, hidden) => send({ ed: "set", id, patch: { hidden } })}
         onPatch={setLayer}
         onParent={() => send({ ed: "parent" })}
+        onDuplicate={() => send({ ed: "duplicate" })}
+        onRemove={() => send({ ed: "remove" })}
         onRewrite={() => send({ ed: "text" })}
         onPhoto={async (file) => {
           try {
