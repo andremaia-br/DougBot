@@ -141,12 +141,21 @@ function collect(slide, marked){
 }
 
 function kindOf(el){
+  // Words the panel wrote stay a text, even while they are only a space or nothing yet.
+  if (typedText(el) !== null) return "text";
   if (MEDIA[el.tagName] || el.querySelector("img,svg,video,canvas,picture")) {
     if (ownText(el) || (el.innerText || "").trim()) return "text";
     return "image";
   }
   if ((el.innerText || "").trim()) return "text";
   return "shape";
+}
+/* What the panel's field typed, as typed, while the layer still holds it. The browser reads a text back with its
+   spaces collapsed (innerText drops a space at the end of a line), and the field shows what the piece answers: read
+   back that way, a word's space vanished as it was typed. */
+function typedText(el){
+  var t = el._edTyped;
+  return t && t.html === el.innerHTML ? t.text : null;
 }
 function imageOf(el){ return el.tagName === "IMG" ? el : el.querySelector("img"); }
 function nameOf(el, kind){
@@ -231,7 +240,7 @@ function info(el){
     id: el.getAttribute("data-ed-id"),
     name: nameOf(el, kind),
     kind: kind,
-    text: simple ? el.innerText : null,
+    text: simple ? (typedText(el) !== null ? typedText(el) : el.innerText) : null,
     fontSize: Math.round(px(cs.fontSize)),
     lineHeight: lineHeightOf(cs),
     letterSpacing: letterSpacingOf(cs),
@@ -387,6 +396,7 @@ function change(el, patch){
   var t;
   if (patch.text !== undefined) {
     el.innerHTML = String(patch.text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+    el._edTyped = { text: String(patch.text), html: el.innerHTML };
   }
   if (patch.fontSize !== undefined) el.style.fontSize = patch.fontSize + "px";
   if (patch.lineHeight !== undefined) el.style.lineHeight = String(patch.lineHeight / 100);
@@ -649,8 +659,16 @@ document.addEventListener("paste", function(e){
 }, true);
 document.addEventListener("input", function(){ if (st.editing) drawBox(); }, true);
 
+/* A key typed into a field of the piece itself (a form on the page, an editable text that isn't the one being
+   rewritten) or still being composed by an input method is the field's, never a shortcut. */
+function typing(e){
+  if (e.isComposing || e.keyCode === 229) return true;
+  var t = e.target;
+  return !!(t && t.nodeType === 1 && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
+}
 document.addEventListener("keydown", function(e){
   var mod = e.metaKey || e.ctrlKey;
+  if (!st.editing && typing(e)) return;
   if (st.editing) {
     if (e.key === "Escape" || (e.key === "Enter" && mod)) { e.preventDefault(); stopText(); }
     return;

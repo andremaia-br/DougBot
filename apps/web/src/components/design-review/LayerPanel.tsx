@@ -97,6 +97,45 @@ function Colors({
   );
 }
 
+/**
+ * A text layer's words. The piece answers every change with the text as it reads it back, a beat later: shown as the
+ * field's value, a key typed before that answer was lost, and a browser's reading drops what it collapses (a space at
+ * the end of a line). While the field has the focus, what the person typed is the value; the piece's word takes over
+ * for another layer, or once the focus leaves (an undo from the panel, say).
+ */
+export function LayerText({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (text: string) => void;
+}) {
+  const [typed, setTyped] = useState(value);
+  const [focused, setFocused] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another layer starts from its own words
+  useEffect(() => setTyped(value), [id]);
+  useEffect(() => {
+    if (!focused) setTyped(value);
+  }, [value, focused]);
+  return (
+    <Textarea
+      aria-label={label}
+      value={typed}
+      rows={Math.min(5, Math.max(2, typed.split("\n").length))}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onChange={(e) => {
+        setTyped(e.target.value);
+        onChange(e.target.value);
+      }}
+    />
+  );
+}
+
 export function LayerPanel({
   w,
   version,
@@ -286,11 +325,11 @@ export function LayerPanel({
               (s.text !== null ? (
                 <div className="dr-field">
                   <span className="dr-field__line">{d.text}</span>
-                  <Textarea
-                    aria-label={d.text}
+                  <LayerText
+                    id={s.id}
+                    label={d.text}
                     value={s.text}
-                    rows={Math.min(5, Math.max(2, s.text.split("\n").length))}
-                    onChange={(e) => onPatch({ text: e.target.value, key: "text" })}
+                    onChange={(text) => onPatch({ text, key: "text" })}
                   />
                 </div>
               ) : (
