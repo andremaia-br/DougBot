@@ -777,8 +777,15 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                 size="sm"
                 variant={inspect === t ? "primary" : "ghost"}
                 aria-pressed={inspect === t}
-                disabled={t !== "draw" && live}
+                // The magnifier and a point's color read the slide's picture: a version that is only its page (saved
+                // by hand where the server has no browser to picture it) says why, on a phone too, where no tip shows.
+                aria-disabled={(t !== "draw" && live) || undefined}
+                title={t !== "draw" && live ? d.needsPicture : undefined}
                 onClick={() => {
+                  if (t !== "draw" && live) {
+                    toast.show(d.needsPicture);
+                    return;
+                  }
                   // Marking goes with the note being written: it stays open.
                   if (t !== "draw") leaveDraft();
                   setInspect(inspect === t ? "" : t);
