@@ -121,6 +121,11 @@ export interface VideoReview extends VideoReviewSummary {
   guides?: ReviewGuide[];
   /** `light`: its light copy for phones is ready (`videoUrl` plays it unless `original`). */
   versions: VideoReviewVersion[];
+  /**
+   * A design piece's open proposals from its agent, oldest first (docs/adr/doug-0010-design-review.md, addendum
+   * 2026-12-20, part 2); absent from an older server.
+   */
+  proposals?: DesignProposal[];
   notes: VideoReviewNote[];
   decidedBy: { id: string; name: string } | null;
   decidedAt: string | null;
@@ -141,6 +146,24 @@ export interface VideoReviewVersion {
   editedBy: { id: string; name: string } | null;
   /** The version's edit was kept as a timeline (`videoReviews.timeline`). */
   hasTimeline?: boolean;
+  /** A person set it aside: out of the list and the comparison until restored (never deleted). */
+  archived?: boolean;
+  createdAt: string;
+}
+
+/** An agent's proposed change to a design piece: not a version until a person adopts it. */
+export interface DesignProposal {
+  id: string;
+  /** The version it was made from. */
+  baseVersion: number;
+  /** The note it answers; null: about the piece. */
+  noteId: string | null;
+  kind: "edits" | "page";
+  summary: string;
+  /** Its slides, as picture files (`videoReviews.proposalPageUrl`). */
+  pages: string[];
+  /** A newer version came since it was made, or the piece left review: it can only be discarded. */
+  stale: boolean;
   createdAt: string;
 }
 

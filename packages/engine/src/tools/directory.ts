@@ -566,6 +566,7 @@ export const REVIEW_TOOLS: ReadonlySet<string> = new Set([
   "set_review_timeline",
   "send_design_for_review",
   "edit_design",
+  "propose_design_edit",
   "present_video_templates",
   "set_review_brief",
   "find_reviews",

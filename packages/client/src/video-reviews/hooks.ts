@@ -158,6 +158,29 @@ export const useSaveGuides = (orgId: string, reviewId: string) =>
     return save(orgId, reviewId, guides);
   });
 
+// ---------- an agent's proposals, and versions set aside (doug-0010, addendum 2026-12-20, part 2) ----------
+
+export const useAdoptProposal = (orgId: string, reviewId: string) =>
+  useReviewChange(orgId, reviewId, (api, proposalId: string) => {
+    const adopt = reviewsOf(api).adoptProposal;
+    if (!adopt) throw new Error("This server has no design proposals");
+    return adopt(orgId, reviewId, proposalId);
+  });
+
+export const useDiscardProposal = (orgId: string, reviewId: string) =>
+  useReviewChange(orgId, reviewId, (api, proposalId: string) => {
+    const discard = reviewsOf(api).discardProposal;
+    if (!discard) throw new Error("This server has no design proposals");
+    return discard(orgId, reviewId, proposalId);
+  });
+
+export const useArchiveVersion = (orgId: string, reviewId: string) =>
+  useReviewChange(orgId, reviewId, (api, input: { version: number; archived: boolean }) => {
+    const archive = reviewsOf(api).archiveVersion;
+    if (!archive) throw new Error("This server can't set versions aside");
+    return archive(orgId, reviewId, input.version, input.archived);
+  });
+
 // ---------- an editor's delivery from a task (docs/adr/doug-0012-editor-delivery.md) ----------
 
 const taskVideoKey = (orgId: string, issueId: string) => ["org", orgId, "issues", issueId, "video-delivery"] as const;

@@ -178,6 +178,24 @@ export interface VideoReviewVersionView {
   editedBy: { id: string; name: string } | null;
   /** The version's edit was kept as a timeline (`…/versions/{version}/timeline`, `video-timeline.ts`). */
   hasTimeline: boolean;
+  /** A person set it aside (doug-0010, addendum 2026-12-20, part 2): out of the list and the comparison until restored. */
+  archived: boolean;
+  createdAt: string;
+}
+
+/** An agent's open proposal on a design piece, as the apps show it beside the piece (`design-proposals.ts`). */
+export interface DesignProposalView {
+  id: string;
+  /** The version it was made from. */
+  baseVersion: number;
+  /** The note it answers; null: about the piece. */
+  noteId: string | null;
+  kind: schema.DesignProposalKind;
+  summary: string;
+  /** Its slides, as picture files, in order (`…/design-proposals/{id}/pages/{page}`). */
+  pages: string[];
+  /** A newer version came since it was made, or the piece left review: it can only be discarded. */
+  stale: boolean;
   createdAt: string;
 }
 
@@ -299,6 +317,8 @@ export interface VideoReviewView extends VideoReviewSummary {
   /** A design piece's reviewer guides, over its slides (0 to 1 of the slide). */
   guides: schema.ReviewGuide[];
   versions: VideoReviewVersionView[];
+  /** A design piece's open proposals from its agent, oldest first; [] for a video. */
+  proposals: DesignProposalView[];
   notes: VideoReviewNoteView[];
   decidedBy: { id: string; name: string } | null;
   decidedAt: string | null;
@@ -2003,12 +2023,14 @@ async function summaries(
       artifactId: videoReviewVersions.artifactId,
       note: sql<string>`left(${videoReviewVersions.note}, 240)`,
       pages: videoReviewVersions.pages,
+      archivedAt: videoReviewVersions.archivedAt,
     })
     .from(videoReviewVersions)
     .where(inArray(videoReviewVersions.reviewId, reviewIds));
+  // A version set aside never stands for the piece (doug-0010, addendum 2026-12-20, part 2).
   const coverEntryOf = (reviewId: string) =>
     versions
-      .filter((v) => v.reviewId === reviewId && (v.pages ?? []).length > 0)
+      .filter((v) => v.reviewId === reviewId && (v.pages ?? []).length > 0 && !v.archivedAt)
       .sort((a, b) => b.version - a.version)[0];
   // The Gestão client a piece is for, by the id the board calls it (`portalClient`): its name and Instagram handle.
   const portalIds = [
@@ -2276,9 +2298,11 @@ export async function getVideoReview(
         source: v.sourceArtifactId !== null,
         editedBy: v.editedBy ? (editors.find((e) => e.id === v.editedBy) ?? { id: v.editedBy, name: "" }) : null,
         hasTimeline: Boolean(v.timeline),
+        archived: v.archivedAt !== null,
         createdAt: v.createdAt.toISOString(),
       };
     }),
+    proposals: review.medium === "design" ? await openProposals(deps.db, review) : [],
     notes: notes.map(({ note, authorName }) => ({
       id: note.id,
       version: note.version,
@@ -2305,6 +2329,29 @@ export async function getVideoReview(
     decidedBy: decider ?? null,
     decidedAt: review.decidedAt?.toISOString() ?? null,
   };
+}
+
+/** A design piece's open proposals, oldest first: stale once a newer version arrived or the piece left review. */
+async function openProposals(
+  db: Database,
+  review: { id: string; version: number; status: VideoReviewStatus },
+): Promise<DesignProposalView[]> {
+  const rows = await db
+    .select()
+    .from(schema.designProposals)
+    .where(and(eq(schema.designProposals.reviewId, review.id), eq(schema.designProposals.status, "open")))
+    .orderBy(asc(schema.designProposals.createdAt));
+  const reviewing = review.status === "in_review" || review.status === "changes";
+  return rows.map((p) => ({
+    id: p.id,
+    baseVersion: p.baseVersion,
+    noteId: p.noteId,
+    kind: p.kind,
+    summary: p.summary,
+    pages: (p.pages ?? []).map((page) => page.artifactId),
+    stale: !reviewing || p.baseVersion !== review.version,
+    createdAt: p.createdAt.toISOString(),
+  }));
 }
 
 // ---------- notes ----------
@@ -2703,6 +2750,38 @@ async function reachReviewAuthor(
     notice: { kind: "review_decision", text: body, refs: { reviewId: review.id, messageId, personId } },
   }).catch(() => null);
   if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
+}
+
+/**
+ * Something a person did on a design piece that the agent must know before its next step (an adopted or discarded
+ * proposal, a version set aside; doug-0010, addendum 2026-12-20, part 2): said in the review's conversation as that
+ * person, the way a decision is, and handed to the agent as a notice when no run of it is working there.
+ */
+export async function tellReviewAgent(
+  deps: Pick<VideoReviewDeps, "db" | "pubsub">,
+  userId: string,
+  review: { orgId: string; id: string; agentId: string | null; channelId: string; threadId: string | null },
+  body: (handle: string) => string,
+  meta: Record<string, unknown>,
+): Promise<string | null> {
+  if (!review.agentId) return null;
+  const [agent] = await deps.db
+    .select({ handle: agents.handle, archivedAt: agents.archivedAt })
+    .from(agents)
+    .where(and(eq(agents.orgId, review.orgId), eq(agents.id, review.agentId)));
+  if (!agent || agent.archivedAt) return null;
+  const text = body(agent.handle);
+  const place = await decisionPlace(deps.db, userId, review.orgId, review.channelId);
+  const posted = await postPersonMessage(
+    deps,
+    userId,
+    review.orgId,
+    review.channelId,
+    { body: text, threadId: review.threadId, meta },
+    { place },
+  );
+  await reachReviewAuthor(deps, { ...review, agentId: review.agentId }, userId, posted.id, text);
+  return posted.id;
 }
 
 export async function decideVideoReview(

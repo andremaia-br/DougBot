@@ -388,8 +388,18 @@ async function picturesOf(
 export async function editDesign(
   deps: VideoReviewDeps,
   ctx: Pick<ToolContext, "orgId" | "agentId" | "runId" | "channelId" | "threadRootId" | "triggerMessageId">,
-  input: { reviewId: string; edits: unknown },
-): Promise<{ reviewId: string; sourceArtifactId: string; pages: string[]; findings: DesignFinding[] }> {
+  input: {
+    reviewId: string;
+    edits: unknown /** The files' name, instead of the next version's (a proposal's). */;
+    name?: string;
+  },
+): Promise<{
+  reviewId: string;
+  baseVersion: number;
+  sourceArtifactId: string;
+  pages: string[];
+  findings: DesignFinding[];
+}> {
   const actor: ArtifactActor = {
     type: "agent",
     agentId: ctx.agentId,
@@ -402,7 +412,7 @@ export async function editDesign(
   const edits = await picturesOf(deps, actor, ctx.orgId, asked);
   const piece = await editDesignPage(deps.pageMeasurer?.pageWork?.bind(deps.pageMeasurer), html, edits);
   const next = review.version + 1;
-  const name = `${(review.title || "peca").slice(0, 60)} v${next}`;
+  const name = input.name?.slice(0, 80) || `${(review.title || "peca").slice(0, 60)} v${next}`;
   const page = await createFileArtifact(deps.artifacts, actor, ctx.orgId, {
     title: name,
     name: `${name}.html`,
@@ -424,5 +434,11 @@ export async function editDesign(
     });
     pages.push(made.id);
   }
-  return { reviewId: review.id, sourceArtifactId: page.id, pages, findings: piece.findings };
+  return {
+    reviewId: review.id,
+    baseVersion: review.version,
+    sourceArtifactId: page.id,
+    pages,
+    findings: piece.findings,
+  };
 }

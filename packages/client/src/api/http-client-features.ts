@@ -1496,6 +1496,25 @@ export function createFeatureApis({ request, files, base, nullOn, fetch: fetchIm
           method: "PUT",
           json: { guides },
         }),
+      proposalPageUrl: (orgId, reviewId, proposalId, page, options) => {
+        const w = options?.w && options.w > 0 ? `?w=${Math.round(options.w)}` : "";
+        return `${base}${org(orgId)}/video-reviews/${enc(reviewId)}/design-proposals/${enc(proposalId)}/pages/${page}${w}`;
+      },
+      adoptProposal: (orgId, reviewId, proposalId) =>
+        request<VideoReviewSummary>(
+          `${org(orgId)}/video-reviews/${enc(reviewId)}/design-proposals/${enc(proposalId)}/adopt`,
+          { json: {} },
+        ),
+      discardProposal: (orgId, reviewId, proposalId) =>
+        request<{ discarded: true }>(
+          `${org(orgId)}/video-reviews/${enc(reviewId)}/design-proposals/${enc(proposalId)}/discard`,
+          { json: {} },
+        ),
+      archiveVersion: (orgId, reviewId, version, archived) =>
+        request<{ version: number; archived: boolean }>(
+          `${org(orgId)}/video-reviews/${enc(reviewId)}/versions/${version}/archived`,
+          { method: "PUT", json: { archived } },
+        ),
       taskVideo: (orgId, issueId) =>
         request<{ reviewId: string | null; reviewIds?: string[] }>(
           `${org(orgId)}/issues/${enc(issueId)}/video-delivery`,

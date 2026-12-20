@@ -312,6 +312,8 @@ const HERE = new Set([
   "send_design_for_review",
   // Its next version made by the server from changes by layer (doug-0010, addendum 2026-12-09).
   "edit_design",
+  // A change it proposes beside the piece, kept apart until a person adopts it (doug-0010, addendum 2026-12-20, part 2).
+  "propose_design_edit",
   // A piece of its own taken out of the Review, as a person asked and approved.
   "archive_review",
   "follow_up",

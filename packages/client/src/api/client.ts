@@ -3710,6 +3710,25 @@ export interface ApiClient {
     saveDesign?(orgId: string, reviewId: string, input: DesignEditInput): Promise<VideoReviewSummary>;
     /** Keeps the reviewer's straight guides on the review (no new version). */
     saveGuides?(orgId: string, reviewId: string, guides: ReviewGuide[]): Promise<{ guides: ReviewGuide[] }>;
+    /** An agent's proposal's slide, as a picture (`page` from 1); `w` requests a light preview. */
+    proposalPageUrl?(
+      orgId: string,
+      reviewId: string,
+      proposalId: string,
+      page: number,
+      options?: { w?: number },
+    ): string;
+    /** Adopts an agent's proposal: it becomes the piece's next version. */
+    adoptProposal?(orgId: string, reviewId: string, proposalId: string): Promise<VideoReviewSummary>;
+    /** Discards an agent's proposal: it leaves the piece for good. */
+    discardProposal?(orgId: string, reviewId: string, proposalId: string): Promise<{ discarded: true }>;
+    /** Sets a design version aside (hidden, never deleted) or brings it back. */
+    archiveVersion?(
+      orgId: string,
+      reviewId: string,
+      version: number,
+      archived: boolean,
+    ): Promise<{ version: number; archived: boolean }>;
     /** The review sent from a task, if any (docs/adr/doug-0012-editor-delivery.md). */
     taskVideo?(orgId: string, issueId: string): Promise<{ reviewId: string | null; reviewIds?: string[] }>;
     /** Sends the video a person edited for a task (a file already uploaded to the task's conversation). */

@@ -11,6 +11,7 @@ import { type ArtifactActor, createFileArtifact, fileBytesOf, storedFileOfArtifa
 import { caches, cachesEnabled } from "./cache";
 import { checkDesignPage, type DesignFinding, findingLines } from "./design-check";
 import { DESIGN_EDITS, editDesign } from "./design-edit";
+import { proposeDesignTool } from "./design-proposals";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { type DesignPreviewWidth, previewKey, previewWidthOf } from "./file-reader";
 import { resolveReviewCard } from "./portal-card-links";
@@ -307,8 +308,23 @@ async function slidesOf(
   return slides;
 }
 
+/** Every slide named must be a picture file the agent sees from here. */
+export async function checkSlidePictures(
+  deps: VideoReviewDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  pages: string[],
+): Promise<void> {
+  for (const id of pages) {
+    const file = await storedFileOfArtifact(deps.artifacts, actor, orgId, id);
+    if (!PICTURE_NAME.test(file.name)) {
+      throw new ValidationError(`${file.name} is not a picture (.png, .jpg, .webp)`, "video_review.not_picture");
+    }
+  }
+}
+
 /** The editable page must be one HTML file, small enough, with nothing loaded from elsewhere: its text. */
-async function checkSource(
+export async function checkSource(
   deps: VideoReviewDeps,
   actor: ArtifactActor,
   orgId: string,
@@ -423,6 +439,33 @@ const STYLE_SCHEMA = {
   additionalProperties: false,
 };
 
+/** A layer's or a slide's edits, in order: `edit_design` and `propose_design_edit` read them alike. */
+export const DESIGN_EDITS_SCHEMA = {
+  type: "array",
+  minItems: 1,
+  maxItems: DESIGN_EDITS,
+  items: {
+    type: "object",
+    properties: {
+      layer: { type: "string", maxLength: 60, description: "The data-layer's name" },
+      slide: { type: "integer", minimum: 1 },
+      text: { type: "string", maxLength: 2000 },
+      style: STYLE_SCHEMA,
+      move: {
+        type: "object",
+        properties: { x: { type: "number" }, y: { type: "number" } },
+        additionalProperties: false,
+      },
+      image: { type: "string", minLength: 36, maxLength: 36, description: "A picture's file id" },
+      hidden: { type: "boolean" },
+      remove: { type: "boolean", enum: [true] },
+      slide_action: { type: "string", enum: ["duplicate", "remove", "move"] },
+      to: { type: "integer", minimum: 1 },
+    },
+    additionalProperties: false,
+  },
+};
+
 function editDesignTool(deps: VideoReviewDeps): ToolDefinition {
   return {
     name: "edit_design",
@@ -433,31 +476,7 @@ function editDesignTool(deps: VideoReviewDeps): ToolDefinition {
       type: "object",
       properties: {
         review_id: { type: "string", minLength: 36, maxLength: 36 },
-        edits: {
-          type: "array",
-          minItems: 1,
-          maxItems: DESIGN_EDITS,
-          items: {
-            type: "object",
-            properties: {
-              layer: { type: "string", maxLength: 60, description: "The data-layer's name" },
-              slide: { type: "integer", minimum: 1 },
-              text: { type: "string", maxLength: 2000 },
-              style: STYLE_SCHEMA,
-              move: {
-                type: "object",
-                properties: { x: { type: "number" }, y: { type: "number" } },
-                additionalProperties: false,
-              },
-              image: { type: "string", minLength: 36, maxLength: 36, description: "A picture's file id" },
-              hidden: { type: "boolean" },
-              remove: { type: "boolean", enum: [true] },
-              slide_action: { type: "string", enum: ["duplicate", "remove", "move"] },
-              to: { type: "integer", minimum: 1 },
-            },
-            additionalProperties: false,
-          },
-        },
+        edits: DESIGN_EDITS_SCHEMA,
         note: { type: "string", maxLength: 2000 },
       },
       required: ["review_id", "edits"],
@@ -493,7 +512,7 @@ function editDesignTool(deps: VideoReviewDeps): ToolDefinition {
 }
 
 /**
- * `send_design_for_review`, and `edit_design` where the server's browser can edit pages, for agents in a run (a
+ * `send_design_for_review`, `propose_design_edit`, and `edit_design` where the server's browser can edit pages, for agents in a run (a
  * routine's background run sends nothing).
  */
 export function createDesignReviewToolSource(deps: VideoReviewDeps | null): ToolSource {
@@ -501,7 +520,10 @@ export function createDesignReviewToolSource(deps: VideoReviewDeps | null): Tool
     name: "design-review",
     async tools(ctx) {
       if (!deps || !ctx.runId || ctx.background) return [];
-      return deps.pageMeasurer?.pageWork ? [sendDesignTool(deps), editDesignTool(deps)] : [sendDesignTool(deps)];
+      // A proposal by layer needs the server's browser; a whole page drawn by the agent doesn't.
+      return deps.pageMeasurer?.pageWork
+        ? [sendDesignTool(deps), editDesignTool(deps), proposeDesignTool(deps)]
+        : [sendDesignTool(deps), proposeDesignTool(deps)];
     },
   };
 }
@@ -554,7 +576,20 @@ export async function designPage(
   const v = await versionRow(deps, review.id, version);
   const slide = (v.pages ?? [])[page - 1];
   if (!slide) throw new NotFoundError("No such slide");
-  const file = await reviewVersionFile(deps, orgId, slide.artifactId);
+  return slidePicture(deps, orgId, slide.artifactId, options);
+}
+
+/**
+ * A slide's picture by its file: the original, or with `options.width` its light preview made once and kept beside
+ * the file's bytes and in process memory. Shared by a version's slides and a proposal's (`design-proposals.ts`).
+ */
+export async function slidePicture(
+  deps: Pick<VideoReviewDeps, "db" | "artifacts" | "imagePreview">,
+  orgId: string,
+  artifactId: string,
+  options: { width?: number } = {},
+): Promise<{ body: Uint8Array; contentType: string; previewWidth: DesignPreviewWidth | null }> {
+  const file = await reviewVersionFile(deps, orgId, artifactId);
   if (!file) throw new NotFoundError("The file of this version was removed", "video_review.file_removed");
   if (options.width === undefined) {
     const object = await file.store.get(file.blobKey);

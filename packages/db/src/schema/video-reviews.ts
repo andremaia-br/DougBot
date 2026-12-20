@@ -207,9 +207,61 @@ export const videoReviewVersions = pgTable(
      * measured, against which reference, and every finding; null: not checked (sent before the check, or a design).
      */
     qa: jsonb().$type<Record<string, unknown> | null>(),
+    /**
+     * A person set this version aside (docs/adr/doug-0010-design-review.md, addendum 2026-12-20, part 2): it leaves
+     * the list of versions and the comparison, its files and notes stay, and clearing it brings it back. The newest
+     * version is never set aside. Null: shown.
+     */
+    archivedAt: timestamp({ withTimezone: true }),
+    archivedBy: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex().on(t.reviewId, t.version)],
+);
+
+export type DesignProposalStatus = "open" | "adopted" | "discarded";
+/** How the agent made the proposal: `edits` by layer on the server, or a whole new `page` it drew itself. */
+export type DesignProposalKind = "edits" | "page";
+
+/**
+ * A change an agent proposes to a design piece (docs/adr/doug-0010-design-review.md, addendum 2026-12-20, part 2): its
+ * page and slides, made from the version it was based on, kept apart from the versions. A person adopts it (it becomes
+ * the next version) or discards it (it leaves every list). Created by `EXTRA_COLUMNS`.
+ */
+export const designProposals = pgTable(
+  "design_proposals",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    reviewId: uuid()
+      .notNull()
+      .references(() => videoReviews.id, { onDelete: "cascade" }),
+    /** The note it answers; null: about the piece. */
+    noteId: uuid(),
+    agentId: uuid().references(() => agents.id, { onDelete: "set null" }),
+    /** The version it was made from: adopting it needs that one to still be the newest. */
+    baseVersion: integer().notNull(),
+    kind: text().$type<DesignProposalKind>().notNull(),
+    /** What it changes, in the agent's words. */
+    summary: text().notNull().default(""),
+    /** The edits by layer, as asked (kind `edits`); [] for a whole page. */
+    edits: jsonb().$type<unknown[]>().notNull().default([]),
+    /** Its slides, as picture files, in order. */
+    pages: jsonb().$type<DesignPage[]>().notNull().default([]),
+    /** Its page (HTML, everything inlined). */
+    sourceArtifactId: uuid().notNull(),
+    status: text().$type<DesignProposalStatus>().notNull().default("open"),
+    /** The version it became, once adopted. */
+    adoptedVersion: integer(),
+    decidedBy: text().references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.reviewId, t.status)],
 );
 
 /**

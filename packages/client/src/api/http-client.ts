@@ -392,6 +392,10 @@ export function createHttpApi(options: TransportOptions & { dmSurface?: "chrome"
         const name = opts?.name ? `?name=${encodeURIComponent(opts.name)}` : "";
         return `${base}${org(orgId)}/video-reviews/${enc(reviewId)}/versions/${version}/pages.zip${name}`;
       },
+      proposalPageUrl: (orgId, reviewId, proposalId, page, opts) => {
+        const w = opts?.w && opts.w > 0 ? `?w=${Math.round(opts.w)}` : "";
+        return `${base}${org(orgId)}/video-reviews/${enc(reviewId)}/design-proposals/${enc(proposalId)}/pages/${page}${w}`;
+      },
     }),
     whatsapp: lazyNamespace(loadFeatures, "whatsapp"),
     gifs: lazyNamespace(loadFeatures, "gifs"),

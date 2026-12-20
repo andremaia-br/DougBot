@@ -269,6 +269,8 @@ const BUILTIN: Record<string, ActivityKind> = {
   find_reviews: "readingIssues",
   read_review: "readingIssues",
   archive_review: "updatingWork",
+  // A change proposed beside a design piece, for the team to adopt or discard (doug-0010, addendum 2026-12-20).
+  propose_design_edit: "requestingReview",
   // The video studio: its styles shown as a card, the house's sound bank, and an edit's timeline beside the review.
   analyze_reference_video: "analyzingReferenceVideo",
   check_video_edit: "checkingVideoEdit",
