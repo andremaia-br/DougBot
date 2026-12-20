@@ -108,6 +108,7 @@ const go = async (r: VideoReview) => {
 test("a piece shows its slides, the pins of the slide in view and its notes numbered in slide order", async () => {
   await go(review());
   const main = screen().getByRole("main");
+  expect(main.querySelector(".vr-keys")?.textContent).toContain("E edita");
   expect(within(main).getByText("Lâmina 1 de 3")).toBeTruthy();
   expect((within(main).getByRole("img", { name: "Lâmina 1" }) as HTMLImageElement).getAttribute("src")).toBe(
     "/pages/1/1",
@@ -155,6 +156,10 @@ test("Editar stays locked on pictures only and once decided", async () => {
     }),
   );
   expect(screen().getByText("Esta versão é só imagem: não há o que editar.")).toBeTruthy();
+  // No "E edita" in the shortcuts where E opens nothing.
+  const pictureKeys = screen().getByRole("main").querySelector(".vr-keys")?.textContent ?? "";
+  expect(pictureKeys).toContain("←/→ lâminas");
+  expect(pictureKeys).not.toContain("E edita");
   cleanup();
   await go(review({ status: "approved" }));
   expect(screen().getByText("Só a versão mais nova, em revisão, pode ser editada.")).toBeTruthy();
