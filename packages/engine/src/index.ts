@@ -577,6 +577,7 @@ export * from "./retention";
 export * from "./retry-run";
 export * from "./review-files";
 export * from "./review-gate";
+export * from "./review-markup";
 export * from "./review-rounds";
 export * from "./right-hand";
 export * from "./right-hand-ai";

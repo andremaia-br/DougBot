@@ -1455,6 +1455,8 @@ export function createFeatureApis({ request, files, base, nullOn, fetch: fetchIm
           form.append("y", String(input.y));
         }
         if (input.attachments?.length) form.append("attachments", JSON.stringify(input.attachments));
+        if (input.markup?.marks.length) form.append("markup", JSON.stringify(input.markup));
+        if (input.color) form.append("color", input.color);
         if (input.language) form.append("language", input.language);
         return files.upload<VideoReviewNote>(`${org(orgId)}/video-reviews/${enc(reviewId)}/notes/voice`, form);
       },

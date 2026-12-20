@@ -56,6 +56,7 @@ export * from "./send-checks";
 export * from "./vault/hooks";
 export * from "./vault/types";
 export * from "./video-reviews/hooks";
+export * from "./video-reviews/markup";
 export * from "./video-reviews/tabs";
 export * from "./video-reviews/types";
 export * from "./video-reviews/words";

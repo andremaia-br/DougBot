@@ -454,12 +454,17 @@
   cursor: crosshair;
   touch-action: none;
 }
-.dr-inspect__ink {
+/* What a reviewer drew (doug-0010, addendum 2026-12-20): the slide's open marks, a picked note's in a lighter hand. */
+.dr-marks {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.6));
+}
+.dr-marks[data-faded] {
+  opacity: 0.7;
 }
 .dr-inspect__lens {
   position: absolute;
@@ -499,8 +504,59 @@
   cursor: default;
 }
 .dr-inspect__swatch {
+  display: inline-block;
+  flex: none;
   width: 16px;
   height: 16px;
   border: 1px solid #fff;
   border-radius: 4px;
+  vertical-align: middle;
+}
+.dr-inspect__hint {
+  flex-basis: 100%;
+}
+.dr-mark-tools {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.dr-mark-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid rgb(255 255 255 / 0.5);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.dr-mark-swatch[aria-pressed="true"] {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.6);
+}
+.dr-mark-swatch:focus-visible {
+  outline: 2px solid var(--client-accent, #fff);
+  outline-offset: 2px;
+}
+.dr-pop__marks {
+  margin: 0;
+  font-size: var(--text-xs);
+}
+.dr-note__marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+.dr-note__color {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.dr-note__color .dr-inspect__swatch {
+  border-color: var(--border, rgb(0 0 0 / 0.2));
 }
