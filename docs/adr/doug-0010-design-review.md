@@ -144,3 +144,21 @@ by hand in the editor could be lost in the rewrite. The server's browser that ch
    through `sendDesignForReview` with the check it already made (`checked`).
 4. **Offered where it works.** The tool is offered only where the server's browser can work on pages
    (`ServerBrowser.pageWork`), beside `send_design_for_review`, which stays for a new layout or a new piece.
+
+## Addendum 2026-12-20: a PDF or an office file as slides
+
+`send_design_for_review` takes, among its `pages`, a PDF or an office file (docx, doc, odt, rtf, pptx, ppt, odp, xlsx,
+xls, ods, csv). The server turns each page into a PNG, stores it as a file of its own in the conversation and puts it
+in the document's place, so the review, its notes, its versions and its decision see pictures only, as before. No
+table, route, migration or web code changes; the ceiling stays `DESIGN_PAGES` (60), counting the other slides.
+
+The conversion is done by programs the machine already has (`packages/adapters/src/document-pages.ts`), looked for each
+time a document arrives (installing one needs no restart): `pdftoppm` (poppler), Ghostscript, then macOS's own PDFKit
+for PDFs; LibreOffice, which makes a PDF first, for office files. None is a dependency of the package. A machine without
+one refuses the document with what to install. `DOCUMENT_PAGES`, `DOCUMENT_OFFICE`, `DOCUMENT_PDF_ENGINE`, the `*_PATH`
+settings, `DOCUMENT_TIMEOUT_SECONDS` and `DOCUMENT_MEMORY_MB` configure it; `bun run doctor:documents` lists what is there.
+
+A document is an untrusted file: one conversion at a time, in a folder of its own that is always removed, by a program
+that gets none of the server's environment, with a time limit, macros off in LibreOffice's profile and a ceiling on
+pages (the converter draws at most one more than the ceiling). Not done: a pure-JavaScript fallback (pdf.js with a
+canvas binding) for a machine with none of the tools, which would add tens of MB of dependencies to every install.
