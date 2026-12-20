@@ -45,6 +45,7 @@ import { type ReviewCardLink, resolveReviewCard } from "./portal-card-links";
 import { syncTaskForReviewEvent } from "./portal-task-apply";
 import { liveArtifactIds } from "./review-files";
 import { approvedOnCard, madeByPeople } from "./review-gate";
+import { cleanMarkup, cleanPointColor, markupLines, markupShown } from "./review-markup";
 import { latestRounds, type ReviewRoundView, roundsOf, seeRounds } from "./review-rounds";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
 import { replyThreadOf } from "./runs";
@@ -219,6 +220,10 @@ export interface VideoReviewNoteView {
   y: number | null;
   body: string;
   attachments: schema.VideoReviewAttachment[];
+  /** What the reviewer drew on the slide with it, and its pictures; null: nothing (doug-0010, addendum 2026-12-20). */
+  markup: schema.ReviewMarkup | null;
+  /** The slide's colour where the note points (`#RRGGBB`); null: not read. */
+  color: string | null;
   voice: boolean;
   author: { id: string; name: string } | null;
   /** The client wrote it at the approval portal (doug-0012 §12): `author` is their name, with no id. */
@@ -1161,6 +1166,8 @@ function readTool(deps: VideoReviewDeps): ToolDefinition {
           y: videoReviewNotes.y,
           body: videoReviewNotes.body,
           attachments: videoReviewNotes.attachments,
+          markup: videoReviewNotes.markup,
+          color: videoReviewNotes.color,
           author: users.name,
           authorName: videoReviewNotes.authorName,
           sentAt: videoReviewNotes.sentAt,
@@ -1196,7 +1203,10 @@ function readTool(deps: VideoReviewDeps): ToolDefinition {
         return (
           `- V${n.version}, ${place}${spot(n.x, n.y)}${n.kind ? ` (${n.kind})` : ""}, by ${n.author ?? n.authorName ?? "someone"}` +
           `${n.sentAt ? ", sent with a decision" : ", not sent yet"}: ${n.body}` +
-          (files.length ? `\n  with ${files.join("; ")}` : "")
+          (files.length ? `\n  with ${files.join("; ")}` : "") +
+          markupLines(n.markup, n.color)
+            .map((l) => `\n${l}`)
+            .join("")
         );
       });
       return {
@@ -2280,6 +2290,8 @@ export async function getVideoReview(
       y: note.y,
       body: note.body,
       attachments: note.attachments ?? [],
+      markup: note.markup ?? null,
+      color: note.color ?? null,
       voice: note.voice,
       author: note.authorUserId
         ? { id: note.authorUserId, name: authorName ?? "" }
@@ -2310,6 +2322,10 @@ export interface ReviewNoteInput {
   y?: number | null;
   /** Files of the review's conversation (`{ artifactId, name }`) and links (`{ url, label }`). */
   attachments?: unknown;
+  /** A slide note's drawing (`cleanMarkup`): marks, and its two pictures of the review's conversation. */
+  markup?: unknown;
+  /** The slide's colour where the note points, `#RRGGBB`. */
+  color?: unknown;
   body: string;
 }
 
@@ -2355,6 +2371,10 @@ async function writeNote(
   if (kind !== null && !REVIEW_NOTE_KINDS.includes(kind)) {
     throw new ValidationError("No such kind of note", "video_review.bad_kind");
   }
+  // A drawing and a colour belong to a point of a slide.
+  const onSlide = page !== null && y !== null;
+  const markup = onSlide ? await cleanMarkup(deps.db, orgId, review.channelId, input.markup) : null;
+  const color = onSlide ? cleanPointColor(input.color) : null;
   const [row] = await deps.db
     .insert(videoReviewNotes)
     .values({
@@ -2369,6 +2389,8 @@ async function writeNote(
       y,
       body,
       attachments,
+      markup,
+      color,
       voice: input.voice,
       authorUserId: userId,
     })
@@ -2387,6 +2409,8 @@ async function writeNote(
     y: row.y,
     body: row.body,
     attachments: row.attachments ?? [],
+    markup: row.markup ?? null,
+    color: row.color ?? null,
     voice: row.voice,
     author: author ?? null,
     fromClient: false,
@@ -2418,6 +2442,8 @@ export async function addVoiceReviewNote(
     x?: number | null;
     y?: number | null;
     attachments?: unknown;
+    markup?: unknown;
+    color?: unknown;
     audio: Uint8Array;
     contentType: string;
     language: string | null;
@@ -2454,6 +2480,8 @@ export async function addVoiceReviewNote(
     x: input.x ?? null,
     y: input.y ?? null,
     attachments: input.attachments,
+    markup: input.markup,
+    color: input.color,
     body: text,
     voice: true,
   });
@@ -2527,6 +2555,8 @@ export function decisionMessage(input: {
     y?: number | null;
     body: string;
     attachments?: schema.VideoReviewAttachment[];
+    markup?: schema.ReviewMarkup | null;
+    color?: string | null;
     author: string;
   }[];
   message: string;
@@ -2599,6 +2629,7 @@ export function decisionMessage(input: {
             : `  - Link: ${a.label && a.label !== a.url ? `${a.label} — ` : ""}${a.url} — baixe e use neste ponto como a nota pede`,
         );
       }
+      lines.push(...markupLines(note.markup, note.color));
     }
   }
   return lines.join("\n");
@@ -2627,6 +2658,7 @@ export function decisionShown(input: Pick<Parameters<typeof decisionMessage>[0],
             : `  - Link: ${a.label && a.label !== a.url ? `[${a.label}](${a.url})` : a.url}`,
         );
       }
+      lines.push(...markupShown(note.markup, note.color));
     }
   }
   return lines.join("\n");
@@ -2715,6 +2747,8 @@ export async function decideVideoReview(
       y: videoReviewNotes.y,
       body: videoReviewNotes.body,
       attachments: videoReviewNotes.attachments,
+      markup: videoReviewNotes.markup,
+      color: videoReviewNotes.color,
       author: users.name,
     })
     .from(videoReviewNotes)
@@ -2845,6 +2879,8 @@ export async function decideVideoReview(
       y: n.y,
       body: n.body,
       attachments: n.attachments ?? [],
+      markup: n.markup ?? null,
+      color: n.color ?? null,
       author: n.author ?? "",
     })),
     message,

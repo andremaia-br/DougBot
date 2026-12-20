@@ -17,6 +17,9 @@ import {
   listVideoTemplates,
   NotFoundError,
   POST_CAPTION_CHARS,
+  REVIEW_MARK_COLORS,
+  REVIEW_MARK_POINTS,
+  REVIEW_MARKS,
   REVIEW_NOTE_ATTACHMENTS,
   REVIEW_NOTE_CHARS,
   REVIEW_NOTE_KINDS,
@@ -129,6 +132,49 @@ const AttachmentInput = z
       "Files uploaded to the review's conversation first (`POST …/artifacts/files` with its `channelId`/`threadId`), and links.",
   });
 
+/* What a reviewer drew on a slide with a note (docs/adr/doug-0010-design-review.md, addendum 2026-12-20). */
+const MarkPoint = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]);
+const MarkColor = z.enum(REVIEW_MARK_COLORS);
+const Mark = z
+  .union([
+    z.object({ shape: z.literal("dot"), color: MarkColor, at: MarkPoint }),
+    z.object({ shape: z.literal("free"), color: MarkColor, points: z.array(MarkPoint).min(2).max(REVIEW_MARK_POINTS) }),
+    z.object({ shape: z.enum(["arrow", "rect", "ellipse"]), color: MarkColor, from: MarkPoint, to: MarkPoint }),
+  ])
+  .openapi("ReviewMark", { description: "One mark on a slide; points are fractions of its width and height." });
+const MarkArea = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  w: z.number().min(0).max(1),
+  h: z.number().min(0).max(1),
+});
+const Markup = z
+  .object({
+    marks: z.array(Mark),
+    full: z.uuid().nullable(),
+    crop: z.uuid().nullable(),
+    area: MarkArea.nullable(),
+  })
+  .openapi("ReviewMarkup", {
+    description:
+      "The drawing on a slide note, the whole slide drawn on (`full`) and the marked area with room around it (`crop`, at `area`), pictures of the review's conversation.",
+  });
+const MarkupInput = z
+  .object({
+    marks: z.array(Mark).min(1).max(REVIEW_MARKS),
+    full: z.uuid().nullable().optional(),
+    crop: z.uuid().nullable().optional(),
+    area: MarkArea.nullable().optional(),
+  })
+  .openapi({
+    description:
+      "Only on a note at a point of a slide. The two pictures are uploaded to the review's conversation first, like attachments.",
+  });
+const PointColor = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/)
+  .openapi({ description: "The slide's colour where the note points, `#RRGGBB`." });
+
 const Summary = z
   .object({
     id: z.uuid(),
@@ -193,6 +239,8 @@ const Note = z
     y: z.number().nullable(),
     body: z.string(),
     attachments: z.array(Attachment),
+    markup: Markup.nullable(),
+    color: z.string().nullable().openapi({ description: "The slide's colour where the note points; null: not read." }),
     voice: z.boolean(),
     author: Who.nullable(),
     fromClient: z
@@ -647,6 +695,8 @@ export function videoReviewRoutes(deps: AppDeps) {
             x: z.number().min(0).max(1).nullable().optional(),
             y: z.number().min(0).max(1).nullable().optional(),
             attachments: AttachmentInput.optional(),
+            markup: MarkupInput.nullable().optional(),
+            color: PointColor.nullable().optional(),
             body: z.string().max(REVIEW_NOTE_CHARS).openapi({ description: "May be empty when it has attachments." }),
           }),
         ),
@@ -696,6 +746,12 @@ export function videoReviewRoutes(deps: AppDeps) {
                   .max(20_000)
                   .optional()
                   .openapi({ description: "The same list as a typed note's `attachments`, as JSON." }),
+                markup: z
+                  .string()
+                  .max(200_000)
+                  .optional()
+                  .openapi({ description: "The same drawing as a typed note's `markup`, as JSON." }),
+                color: PointColor.optional(),
                 language: z.string().max(8).optional(),
               }),
             },
@@ -731,6 +787,12 @@ export function videoReviewRoutes(deps: AppDeps) {
       } catch {
         throw new ValidationError("attachments is not JSON", "video_review.bad_attachment");
       }
+      let markup: unknown;
+      try {
+        markup = form.markup?.trim() ? JSON.parse(form.markup) : undefined;
+      } catch {
+        throw new ValidationError("markup is not JSON", "video_review.bad_markup");
+      }
       try {
         const note = await addVoiceReviewNote(reviews(), user.id, orgId, reviewId, {
           version: form.version,
@@ -741,6 +803,8 @@ export function videoReviewRoutes(deps: AppDeps) {
           x: fraction(form.x),
           y: fraction(form.y),
           attachments,
+          markup,
+          color: form.color,
           audio: new Uint8Array(await file.arrayBuffer()),
           contentType: file.type,
           language: form.language ?? null,

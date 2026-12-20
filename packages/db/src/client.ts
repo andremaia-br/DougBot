@@ -740,6 +740,9 @@ export const EXTRA_COLUMNS = [
   `ALTER TABLE "video_review_notes" ADD COLUMN IF NOT EXISTS "external_id" text`,
   `ALTER TABLE "video_review_notes" ADD COLUMN IF NOT EXISTS "from_client" boolean NOT NULL DEFAULT false`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "video_review_notes_review_id_external_id_index" ON "video_review_notes" ("review_id", "external_id")`,
+  // A slide note's drawing and its pictures, and the colour where it points (doug-0010, addendum 2026-12-20).
+  `ALTER TABLE "video_review_notes" ADD COLUMN IF NOT EXISTS "markup" jsonb`,
+  `ALTER TABLE "video_review_notes" ADD COLUMN IF NOT EXISTS "color" text`,
   `CREATE TABLE IF NOT EXISTS "video_review_rounds" (
     "id" uuid PRIMARY KEY,
     "org_id" uuid NOT NULL REFERENCES "organizations"("id") ON DELETE CASCADE,

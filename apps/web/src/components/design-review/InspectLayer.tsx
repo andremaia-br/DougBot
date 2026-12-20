@@ -1,8 +1,20 @@
+import {
+  MARK_COLORS,
+  MARK_HEX,
+  MARK_SHAPES,
+  MARKS_MOST,
+  type MarkShape,
+  markAnchor,
+  markOf,
+  type ReviewMark,
+  type ReviewMarkColor,
+  type ReviewMarkPoint,
+} from "@dougbot/client";
 import { Button } from "@dougbot/ui";
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react";
+import { MarksSvg } from "./Marks";
 
 export type InspectTool = "" | "loupe" | "color" | "draw";
-type Stroke = [number, number][];
 type Words = {
   loupeHint: string;
   pickColorHint: string;
@@ -12,22 +24,15 @@ type Words = {
   copyColor: string;
   colorCopied: string;
   colorFailed: string;
+  markShape: string;
+  markColor: string;
+  markShapes: Record<MarkShape, string>;
+  markColors: Record<ReviewMarkColor, string>;
+  markComment: string;
 };
 
 const LENS = 140;
 const MAG = 3;
-const INK = "#ff3b30";
-let lastId = 0;
-const ids = new WeakMap<Stroke, number>();
-const idOf = (s: Stroke) => {
-  let id = ids.get(s);
-  if (id === undefined) {
-    lastId += 1;
-    id = lastId;
-    ids.set(s, id);
-  }
-  return id;
-};
 const hex2 = (n: number) => n.toString(16).padStart(2, "0");
 
 /** The colour of the picture at a point (0 to 1 on each side), or null when the browser will not read it. */
@@ -51,72 +56,81 @@ export function colorAt(img: HTMLImageElement, x: number, y: number): string | n
 }
 
 /**
- * Over a slide, the reviewer's own ways of looking closer: a magnifier, the colour of a point, and a pen to draw on it.
- * Nothing here is saved: the strokes live in the page, per slide, until it is closed.
+ * Over a slide, the reviewer's own ways of looking closer and pointing: a magnifier, the colour of a point, and the
+ * marking tools (a dot, a free stroke, an arrow, a rectangle, a circle, in four colours). The marks are the page's
+ * (`marks`, per slide) until a note on that slide takes them along (doug-0010, addendum 2026-12-20).
  */
 export function InspectLayer({
   tool,
-  slideKey,
   w,
   board,
+  marks,
+  onMarks,
+  onComment,
 }: {
   tool: Exclude<InspectTool, "">;
-  slideKey: string;
   w: Words;
   board: HTMLDivElement | null;
+  /** This slide's marks not yet on a note. */
+  marks: ReviewMark[];
+  onMarks: (next: ReviewMark[]) => void;
+  /** "Comentar": a note at the last mark. */
+  onComment: (at: ReviewMarkPoint) => void;
 }) {
   const [lens, setLens] = useState<{ x: number; y: number } | null>(null);
   const [picked, setPicked] = useState<{ x: number; y: number; hex: string | null; copied: boolean } | null>(null);
-  const [strokes, setStrokes] = useState<Record<string, Stroke[]>>({});
-  const [live, setLive] = useState<Stroke | null>(null);
-  const drawing = useRef<Stroke | null>(null);
-  const mine = strokes[slideKey] ?? [];
+  const [shape, setShape] = useState<MarkShape>("arrow");
+  const [color, setColor] = useState<ReviewMarkColor>("red");
+  const [live, setLive] = useState<ReviewMark | null>(null);
+  const path = useRef<ReviewMarkPoint[] | null>(null);
+  const full = marks.length >= MARKS_MOST;
 
   const picture = () => board?.querySelector<HTMLImageElement>("img.dr-picture") ?? null;
-  const rel = (e: ReactPointerEvent<HTMLElement>) => {
+  const rel = (e: ReactPointerEvent<HTMLElement>): ReviewMarkPoint => {
     const r = e.currentTarget.getBoundingClientRect();
-    return {
-      x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
-      y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
-    };
+    return [
+      Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1))),
+      Math.min(1, Math.max(0, (e.clientY - r.top) / (r.height || 1))),
+    ];
   };
 
   const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const p = rel(e);
     if (tool === "draw") {
-      if (drawing.current) {
-        drawing.current = [...drawing.current, [p.x, p.y]];
-        setLive(drawing.current);
+      if (path.current) {
+        path.current = shape === "free" ? [...path.current, p] : [path.current[0] as ReviewMarkPoint, p];
+        setLive(markOf(shape, color, path.current));
       }
       return;
     }
-    setLens(p);
+    setLens({ x: p[0], y: p[1] });
   };
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const p = rel(e);
     if (tool === "draw") {
+      if (full) return;
       e.currentTarget.setPointerCapture?.(e.pointerId);
-      drawing.current = [[p.x, p.y]];
-      setLive(drawing.current);
+      path.current = [p];
+      setLive(markOf(shape, color, path.current));
       return;
     }
     if (tool === "color") {
       const img = picture();
-      setPicked({ ...p, hex: img ? colorAt(img, p.x, p.y) : null, copied: false });
+      setPicked({ x: p[0], y: p[1], hex: img ? colorAt(img, p[0], p[1]) : null, copied: false });
     }
   };
   const onUp = () => {
-    if (tool !== "draw" || !drawing.current) return;
-    const done = drawing.current;
-    drawing.current = null;
-    if (done && done.length > 1) setStrokes((all) => ({ ...all, [slideKey]: [...(all[slideKey] ?? []), done] }));
+    if (tool !== "draw" || !path.current) return;
+    const done = markOf(shape, color, path.current);
+    path.current = null;
     setLive(null);
+    if (done && !full) onMarks([...marks, done]);
   };
 
   const src = picture()?.currentSrc ?? "";
   const bw = board?.clientWidth ?? 0;
   const bh = board?.clientHeight ?? 0;
-  const path = (s: Stroke) => s.map(([x, y], i) => `${i ? "L" : "M"}${x} ${y}`).join(" ");
+  const last = marks.at(-1);
 
   return (
     <div
@@ -128,22 +142,7 @@ export function InspectLayer({
       onPointerCancel={onUp}
       onPointerLeave={() => setLens(null)}
     >
-      {(mine.length > 0 || live) && (
-        <svg className="dr-inspect__ink" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
-          {[...mine, ...(live ? [live] : [])].map((s) => (
-            <path
-              key={idOf(s)}
-              d={path(s)}
-              fill="none"
-              stroke={INK}
-              strokeWidth={3}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-        </svg>
-      )}
+      {live && <MarksSvg marks={[live]} w={bw} h={bh} className="dr-marks dr-marks--live" />}
       {tool !== "draw" && lens && src && (
         <span
           className="dr-inspect__lens"
@@ -193,23 +192,57 @@ export function InspectLayer({
           ))}
         {tool === "draw" && (
           <>
-            <span>{w.drawHint}</span>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={mine.length === 0}
-              onClick={() => setStrokes((a) => ({ ...a, [slideKey]: mine.slice(0, -1) }))}
-            >
-              {w.drawUndo}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={mine.length === 0}
-              onClick={() => setStrokes((a) => ({ ...a, [slideKey]: [] }))}
-            >
-              {w.drawClear}
-            </Button>
+            <span className="dr-inspect__hint">{w.drawHint}</span>
+            <fieldset className="dr-mark-tools" aria-label={w.markShape}>
+              {MARK_SHAPES.map((s) => (
+                <Button
+                  key={s}
+                  size="sm"
+                  variant={shape === s ? "primary" : "ghost"}
+                  aria-pressed={shape === s}
+                  onClick={() => setShape(s)}
+                >
+                  {w.markShapes[s]}
+                </Button>
+              ))}
+            </fieldset>
+            <fieldset className="dr-mark-tools" aria-label={w.markColor}>
+              {MARK_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className="dr-mark-swatch"
+                  aria-label={w.markColors[c]}
+                  aria-pressed={color === c}
+                  title={w.markColors[c]}
+                  style={{ background: MARK_HEX[c] }}
+                  onClick={() => setColor(c)}
+                />
+              ))}
+            </fieldset>
+            <span className="dr-mark-tools">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={marks.length === 0}
+                onClick={() => onMarks(marks.slice(0, -1))}
+              >
+                {w.drawUndo}
+              </Button>
+              <Button size="sm" variant="ghost" disabled={marks.length === 0} onClick={() => onMarks([])}>
+                {w.drawClear}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={!last}
+                onClick={() => {
+                  if (last) onComment(markAnchor(last));
+                }}
+              >
+                {w.markComment}
+              </Button>
+            </span>
           </>
         )}
       </div>
