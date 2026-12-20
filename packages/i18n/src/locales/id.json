@@ -19206,6 +19206,7 @@
       "badWidth": "Ukuran gambar itu tidak valid.",
       "fileRemoved": "File untuk versi ini telah dihapus.",
       "badTimeline": "Linimasa editan itu tidak valid.",
+      "badMarkup": "Gambar di slide itu tidak bisa disimpan. Gambar lagi.",
       "noConversation": "Percakapan asal pekerjaan ini sudah diarsipkan."
     },
     "signature": {

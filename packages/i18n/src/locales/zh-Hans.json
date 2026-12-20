@@ -19199,6 +19199,7 @@
       "badWidth": "该图片尺寸无效。",
       "fileRemoved": "此版本的文件已被移除。",
       "badTimeline": "该剪辑时间线无效。",
+      "badMarkup": "无法保存幻灯片上的这幅绘图。请重新绘制。",
       "noConversation": "这项工作所来自的对话已归档。"
     },
     "signature": {

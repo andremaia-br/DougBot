@@ -19101,6 +19101,7 @@
       "badWidth": "올바른 이미지 크기가 아니에요.",
       "fileRemoved": "이 버전의 파일이 삭제됐어요.",
       "badTimeline": "올바른 편집 타임라인이 아니에요.",
+      "badMarkup": "슬라이드의 그림을 저장하지 못했어요. 다시 그려 주세요.",
       "noConversation": "이 작업이 시작된 대화가 보관되었어요."
     },
     "signature": {

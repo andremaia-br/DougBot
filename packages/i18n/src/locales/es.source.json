@@ -47770,6 +47770,9 @@
   "errors.review.badTimeline": {
     "value": "That edit timeline isn't valid."
   },
+  "errors.review.badMarkup": {
+    "value": "That drawing on the slide couldn't be saved. Draw it again."
+  },
   "errors.review.noConversation": {
     "value": "The conversation this work came from was archived."
   },

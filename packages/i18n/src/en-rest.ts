@@ -17402,6 +17402,7 @@ export const enRest = {
       badWidth: "That picture size isn't valid.",
       fileRemoved: "The file of this version was removed.",
       badTimeline: "That edit timeline isn't valid.",
+      badMarkup: "That drawing on the slide couldn't be saved. Draw it again.",
       noConversation: "The conversation this work came from was archived.",
     },
     signature: {

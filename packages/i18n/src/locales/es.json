@@ -20308,6 +20308,7 @@
       "badWidth": "Ese tamaño de imagen no es válido.",
       "fileRemoved": "Se quitó el archivo de esta versión.",
       "badTimeline": "Esa línea de tiempo de la edición no es válida.",
+      "badMarkup": "No se pudo guardar ese dibujo en la diapositiva. Dibújalo de nuevo.",
       "noConversation": "La conversación de donde vino este trabajo fue archivada."
     },
     "signature": {
