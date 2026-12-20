@@ -5,6 +5,7 @@ import {
   adoptDesignProposal,
   createDesignReviewToolSource,
   createFileArtifact,
+  createVideoReviewToolSource,
   DESIGN_MEASURE_SCRIPT,
   DESIGN_PROPOSALS_OPEN,
   decideVideoReview,
@@ -19,6 +20,8 @@ import {
   setDesignVersionArchived,
   type VideoReviewDeps,
 } from "../src";
+import { isAgentOnlyNotice, noticeText } from "../src/notices";
+import { validateJson } from "../src/tools/json-schema";
 import { type Fixture, setup } from "./fixtures";
 
 /** An agent's proposals beside a design piece, and versions set aside (doug-0010, addendum 2026-12-20, part 2). */
@@ -105,6 +108,37 @@ const lastMessage = async () => {
   return row;
 };
 
+/**
+ * What the agent was told, and that it reached it as an event: a notice only it reads (`review_event`), written as the
+ * agent, never a person's message with an @mention, and a run of it woken to read it.
+ */
+const toldAgent = async () => {
+  const told = await lastMessage();
+  expect(told?.authorType).toBe("agent");
+  expect(told?.authorAgentId).toBe(f.agent.id);
+  expect(told?.authorUserId).toBeNull();
+  expect(told?.body).not.toContain(`@${f.agent.handle}`);
+  const notice = (told?.meta as { notice?: { kind?: string; text?: string; refs?: Record<string, string> } })?.notice;
+  expect(notice?.kind).toBe("review_event");
+  expect(notice?.refs?.personId).toBe(f.owner.id);
+  // People never see it; the agent reads it as an event, told to pass unless it changes what it does.
+  expect(isAgentOnlyNotice(told?.meta)).toBe(true);
+  const read = noticeText(told?.meta, true) ?? "";
+  expect(read).toStartWith("[A person acted on a piece you sent for review");
+  expect(read).toContain("otherwise pass.");
+  const persons = await f.db
+    .select({ id: schema.messages.id })
+    .from(schema.messages)
+    .where(and(eq(schema.messages.channelId, f.general.id), eq(schema.messages.authorType, "person")));
+  expect(persons).toEqual([]);
+  const runs = await f.db
+    .select({ trigger: schema.agentRuns.triggerMessageId })
+    .from(schema.agentRuns)
+    .where(eq(schema.agentRuns.agentId, f.agent.id));
+  expect(runs.map((r) => r.trigger)).toContain(told?.id as string);
+  return { ...told, text: notice?.text ?? "" };
+};
+
 const proposeTool = async () =>
   (await createDesignReviewToolSource(deps()).tools({ ...ctx(), background: false } as never)).find(
     (t) => t.name === "propose_design_edit",
@@ -179,13 +213,33 @@ describe("design proposals", () => {
     const view = await getVideoReview(deps(), f.owner.id, f.org.id, review.id);
     expect(view.proposals).toEqual([]);
     expect(view.versions[1]).toMatchObject({ version: 2, note: "Título: Promoção", editedBy: null, archived: false });
-    expect(view.notes.find((n) => n.id === answered.id)).toMatchObject({ version: 1, sent: true });
-    expect(view.notes.find((n) => n.id === other.id)).toMatchObject({ version: 2, sent: false });
-    const told = await lastMessage();
-    expect(told?.body).toContain(`@${f.agent.handle}`);
-    expect(told?.body).toContain("adotou a sua proposta");
-    expect(told?.body).toContain("V2");
-    expect(told?.meta).toMatchObject({ designProposal: { outcome: "adopted", version: 2 } });
+    // The note it answered goes along to V2, resolved by the proposal; the other one goes along open.
+    expect(view.notes.find((n) => n.id === answered.id)).toMatchObject({
+      version: 2,
+      sent: true,
+      answeredBy: { version: 2 },
+    });
+    expect(view.notes.find((n) => n.id === other.id)).toMatchObject({ version: 2, sent: false, answeredBy: null });
+    const told = await toldAgent();
+    expect(told.text).toContain("adopted your proposal");
+    expect(told.text).toContain("it is now V2");
+    expect(told.text).toContain(`review_id ${review.id}`);
+    expect(told.text).toContain('"título mais forte", which is resolved now');
+    expect(told.meta).toMatchObject({ designProposal: { outcome: "adopted", version: 2 } });
+    // The agent reads it resolved, with every note's id.
+    const read = (await createVideoReviewToolSource(deps()).tools({ ...ctx(), background: false } as never)).find(
+      (t) => t.name === "read_review",
+    );
+    const lines = (await read?.execute({ review_id: review.id }, ctx() as never))?.content ?? "";
+    expect(lines).toContain(`resolved by your proposal adopted as V2: título mais forte\n  note_id ${answered.id}`);
+    expect(lines).toContain(`not sent yet: cor do fundo\n  note_id ${other.id}`);
+    // The decision on V2 sends the open note only.
+    await decideVideoReview(deps(), f.owner.id, f.org.id, review.id, { decision: "changes" });
+    const [still] = await f.db
+      .select({ sentAt: schema.videoReviewNotes.sentAt })
+      .from(schema.videoReviewNotes)
+      .where(eq(schema.videoReviewNotes.id, other.id));
+    expect(still?.sentAt).not.toBeNull();
     // Decided once.
     await expect(adoptDesignProposal(deps(), f.owner.id, f.org.id, review.id, made.id)).rejects.toThrow(
       "already decided",
@@ -210,9 +264,9 @@ describe("design proposals", () => {
       .from(schema.artifacts)
       .where(eq(schema.artifacts.id, row?.sourceArtifactId as string));
     expect(page?.deletedAt).not.toBeNull();
-    const told = await lastMessage();
-    expect(told?.body).toContain("descartou a sua proposta");
-    expect(told?.body).toContain("a V1 continua sendo a versão atual");
+    const told = await toldAgent();
+    expect(told.text).toContain("discarded your proposal");
+    expect(told.text).toContain("V1 is still the current version");
     await expect(proposalPage(deps(), f.owner.id, f.org.id, review.id, made.id, 1)).rejects.toThrow();
     await expect(adoptDesignProposal(deps(), f.owner.id, f.org.id, review.id, made.id)).rejects.toThrow(
       "already decided",
@@ -287,6 +341,41 @@ describe("design proposals", () => {
     ).rejects.toThrow("no longer in review");
   });
 
+  test("a style the edits don't take is refused in words that say what they take", async () => {
+    f = await setup();
+    const review = await sentPiece();
+    const tool = await proposeTool();
+    const input = {
+      review_id: review.id,
+      summary: "Título com sombra",
+      edits: [
+        { layer: "Título", style: { font_size: 96, text_shadow: "0 2px 4px #000" } },
+        { layer: "Texto", glow: true, move: { x: 1, z: 2 } },
+      ],
+    };
+    // The tool gateway lets it through to the tool (no bare schema line)…
+    expect(validateJson(tool?.inputSchema ?? {}, input)).toEqual([]);
+    // …which refuses it, naming what is wrong and what is taken.
+    const out = await tool?.execute(input, ctx() as never);
+    expect(out?.isError).toBe(true);
+    const text = out?.content ?? "";
+    expect(text).toStartWith("Not proposed: these edits can't be applied by layer:");
+    expect(text).toContain("edit 1: `style` has no `text_shadow`");
+    expect(text).toContain("edit 2: an edit has no `glow`");
+    expect(text).toContain("edit 2: `move` takes only x and y");
+    expect(text).toContain(
+      "`style` takes only: font_size, color, background, width, height, opacity, font_weight, letter_spacing, line_height, text_align, rotate.",
+    );
+    expect(text).toContain("propose it whole: `page_artifact_id`");
+    expect(text).not.toContain("not allowed");
+    // Nothing was kept.
+    expect((await getVideoReview(deps(), f.owner.id, f.org.id, review.id)).proposals).toEqual([]);
+    // A value of the wrong type is still the gateway's to refuse, with the schema.
+    expect(
+      validateJson(tool?.inputSchema ?? {}, { ...input, edits: [{ layer: "Título", style: { font_size: "big" } }] }),
+    ).toEqual(["input.edits[0].style.font_size: expected number"]);
+  });
+
   test("a whole new page drawn by the agent is a proposal too", async () => {
     f = await setup();
     const review = await sentPiece();
@@ -326,17 +415,17 @@ describe("design proposals", () => {
     expect(await designSource(deps(), f.owner.id, f.org.id, review.id, 1)).toBe(html);
     // The piece's cover never comes from a version set aside (V2 has no pictures: made by hand).
     expect(view.cover).toBeNull();
-    let told = await lastMessage();
-    expect(told?.body).toContain("descartou a V1");
-    expect(told?.meta).toMatchObject({ designVersion: { version: 1, archived: true } });
+    let told = await toldAgent();
+    expect(told.text).toContain("set V1 of «Carrossel» aside");
+    expect(told.meta).toMatchObject({ designVersion: { version: 1, archived: true } });
     // Twice is once: no second message.
     await setDesignVersionArchived(deps(), f.owner.id, f.org.id, review.id, 1, true);
     expect((await lastMessage())?.id).toBe(told?.id);
     await setDesignVersionArchived(deps(), f.owner.id, f.org.id, review.id, 1, false);
     view = await getVideoReview(deps(), f.owner.id, f.org.id, review.id);
     expect(view.versions[0]?.archived).toBe(false);
-    told = await lastMessage();
-    expect(told?.body).toContain("restaurou a V1");
+    told = await toldAgent();
+    expect(told.text).toContain("brought V1 of «Carrossel» back");
     await expect(setDesignVersionArchived(deps(), f.owner.id, f.org.id, review.id, 9, true)).rejects.toThrow(
       "No such version",
     );

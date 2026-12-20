@@ -88,6 +88,8 @@ export interface VideoReviewNote {
   fromClient?: boolean;
   /** Already went to the agent with a decision: read only. */
   sent: boolean;
+  /** Resolved by the agent's proposal adopted as this version (a design piece); absent or null: none. */
+  answeredBy?: { version: number } | null;
   createdAt: string;
 }
 

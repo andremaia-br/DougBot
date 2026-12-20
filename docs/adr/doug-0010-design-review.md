@@ -181,7 +181,34 @@ neither.
    `video_review_versions.archived_at`/`archived_by`. A version set aside leaves the list of versions, the comparison
    and the piece's cover; its files and notes stay, and Restaurar brings it back. The newest version (the one in
    review, or the approved one) is refused (`video_review.current_version`).
-4. **The agent is told** in the review's conversation, as the person, the way a decision reaches it
+4. **The agent is told** (replaced by part 3 below) in the review's conversation, as the person, the way a decision reaches it
    (`tellReviewAgent`: the message, then a notice when no run of it works there): adopted (its version and page),
    discarded (the version that stands), a version set aside or restored. The messages carry `meta.designProposal` or
    `meta.designVersion`.
+
+## Addendum 2026-12-20, part 3: what was learned trying part 2
+
+1. **The agent is told as an event, never as the person.** Part 2 said each outcome in the review's conversation as
+   the person who acted, with an @mention: people read "@designer Ana descartou…" as if Ana wrote it, with the review's
+   id in sight, and each line drew one more card of the piece. Now `tellReviewAgent` (`design-proposals.ts`) hands it
+   as a notice of a kind of its own, `review_event`, only for the agent (`AGENT_ONLY_NOTICES`, as `review_decision` and
+   `proposal_result`, whose card already says it): people saw it happen on the review's screen, so the conversation
+   gets nothing, nor previews, unread counts or notifications. The notice joins the agent's run working there or
+   starts one, on behalf of the person who acted (`refs.personId`, as a decision); its text carries the ids, and the
+   agent is told to keep it for its next step and pass unless it changes something it is doing. The notice keeps
+   `meta.designProposal` or `meta.designVersion`.
+2. **The note a proposal answers is resolved, on the new version.** Adopting it moves that note to the version it
+   became, sent (never again to the agent with a decision), and reading the review returns `answeredBy: { version }` on
+   it, from the adopted proposal's `note_id`: the apps say "Resolvida pela proposta adotada como Vn". The other open
+   notes move along as before. `read_review` now gives each note's `note_id` (the agent had no way to name the note it
+   answered) and says when a proposal of its own resolved one.
+3. **A proposal is compared with the version it was made from**, its `base_version`, not the nearest version with
+   pictures: a version saved by hand in the editor has a page and no pictures, so that slide is drawn from its page in
+   the editor's isolated frame, scaled to the board (`proposal-base.tsx` in the web app).
+4. **On a phone.** "Ver ao lado da peça" brings the stage into view (smooth unless the system asks for reduced motion)
+   and focuses the curtain. What a proposal or a version set aside came to is said in a line of the panel's head
+   (`useSaid`), not in a toast that lands over the versions' selector.
+5. **Style the edits don't take is refused in words.** The tool's `edits` schema no longer closes its objects, so a key
+   they don't take (`text_shadow` in `style`) reaches the tool, which refuses it naming what `style` and an edit take
+   and pointing to a whole page for the rest (`editsRefusal`), as its other refusals do; types and bounds are still the
+   tool gateway's.

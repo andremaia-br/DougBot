@@ -239,6 +239,8 @@ export interface VideoReviewNoteView {
   /** The client wrote it at the approval portal (doug-0012 §12): `author` is their name, with no id. */
   fromClient: boolean;
   sent: boolean;
+  /** An agent's proposal adopted as this version resolved it (doug-0010, addendum 2026-12-20, part 3); null: none. */
+  answeredBy: { version: number } | null;
   createdAt: string;
 }
 
@@ -1150,7 +1152,7 @@ function readTool(deps: VideoReviewDeps): ToolDefinition {
   return {
     name: READ_REVIEW_TOOL,
     description:
-      "Read one piece of the team's Review (a video or a design piece) with every note people left on it, version by version: the slide or time, the spot on the picture, the kind, who wrote it, whether it was already sent to you with a decision, and files or links handed over with it. Use it to see exactly what was asked before making a new version. `review_id`: from `find_reviews`, a review card or a decision you got.",
+      "Read one piece of the team's Review (a video or a design piece) with every note people left on it, version by version: the slide or time, the spot on the picture, the kind, who wrote it, whether it was already sent to you with a decision, its note_id (for propose_design_edit), and files or links handed over with it. Use it to see exactly what was asked before making a new version. `review_id`: from `find_reviews`, a review card or a decision you got.",
     scope: "",
     inputSchema: {
       type: "object",
@@ -1169,6 +1171,7 @@ function readTool(deps: VideoReviewDeps): ToolDefinition {
       const version = typeof input.version === "number" ? input.version : null;
       const notes = await deps.db
         .select({
+          id: videoReviewNotes.id,
           version: videoReviewNotes.version,
           atMs: videoReviewNotes.atMs,
           endMs: videoReviewNotes.endMs,
@@ -1200,6 +1203,9 @@ function readTool(deps: VideoReviewDeps): ToolDefinition {
         .limit(READ_REVIEW_NOTES);
       const link = deps.publicUrl.replace(/\/+$/, "") + reviewPath(ctx.orgId, summary.id);
       const head = reviewLine({ ...summary, link });
+      // A note an adopted proposal of the agent's answered is resolved (doug-0010, addendum 2026-12-20, part 3).
+      const answered =
+        summary.medium === "design" ? await answeredNotes(deps.db, summary.id) : new Map<string, number>();
       if (notes.length === 0)
         return {
           content: `${head}\nNo notes on it${version !== null ? ` in V${version}` : ""}.`,
@@ -1212,7 +1218,8 @@ function readTool(deps: VideoReviewDeps): ToolDefinition {
         );
         return (
           `- V${n.version}, ${place}${spot(n.x, n.y)}${n.kind ? ` (${n.kind})` : ""}, by ${n.author ?? n.authorName ?? "someone"}` +
-          `${n.sentAt ? ", sent with a decision" : ", not sent yet"}: ${n.body}` +
+          `${answered.has(n.id) ? `, resolved by your proposal adopted as V${answered.get(n.id)}` : n.sentAt ? ", sent with a decision" : ", not sent yet"}: ${n.body}` +
+          `\n  note_id ${n.id}` +
           (files.length ? `\n  with ${files.join("; ")}` : "")
         );
       });
@@ -2218,6 +2225,7 @@ export async function getVideoReview(
   const [decider] = review.decidedBy
     ? await deps.db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, review.decidedBy))
     : [];
+  const answered = review.medium === "design" ? await answeredNotes(deps.db, review.id) : new Map<string, number>();
   const portalSetting = review.portalClient
     ? await deps.db
         .select({ afterApprove: schema.portalClientSettings.afterApprove })
@@ -2309,11 +2317,23 @@ export async function getVideoReview(
           : null,
       fromClient: note.fromClient,
       sent: note.sentAt !== null,
+      answeredBy: answered.has(note.id) ? { version: answered.get(note.id) as number } : null,
       createdAt: note.createdAt.toISOString(),
     })),
     decidedBy: decider ?? null,
     decidedAt: review.decidedAt?.toISOString() ?? null,
   };
+}
+
+/** The notes an adopted proposal answered, each with the version it became (`answeredBy`). */
+async function answeredNotes(db: Database, reviewId: string): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ noteId: schema.designProposals.noteId, version: schema.designProposals.adoptedVersion })
+    .from(schema.designProposals)
+    .where(and(eq(schema.designProposals.reviewId, reviewId), eq(schema.designProposals.status, "adopted")));
+  return new Map(
+    rows.flatMap((r) => (r.noteId && r.version !== null ? [[r.noteId, r.version] as [string, number]] : [])),
+  );
 }
 
 /** A design piece's open proposals, oldest first: stale once a newer version arrived or the piece left review. */
@@ -2435,6 +2455,7 @@ async function writeNote(
     author: author ?? null,
     fromClient: false,
     sent: false,
+    answeredBy: null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -2715,38 +2736,6 @@ async function reachReviewAuthor(
     notice: { kind: "review_decision", text: body, refs: { reviewId: review.id, messageId, personId } },
   }).catch(() => null);
   if (delivered) await publishDelivery(deps.pubsub, delivered).catch(() => {});
-}
-
-/**
- * Something a person did on a design piece that the agent must know before its next step (an adopted or discarded
- * proposal, a version set aside; doug-0010, addendum 2026-12-20, part 2): said in the review's conversation as that
- * person, the way a decision is, and handed to the agent as a notice when no run of it is working there.
- */
-export async function tellReviewAgent(
-  deps: Pick<VideoReviewDeps, "db" | "pubsub">,
-  userId: string,
-  review: { orgId: string; id: string; agentId: string | null; channelId: string; threadId: string | null },
-  body: (handle: string) => string,
-  meta: Record<string, unknown>,
-): Promise<string | null> {
-  if (!review.agentId) return null;
-  const [agent] = await deps.db
-    .select({ handle: agents.handle, archivedAt: agents.archivedAt })
-    .from(agents)
-    .where(and(eq(agents.orgId, review.orgId), eq(agents.id, review.agentId)));
-  if (!agent || agent.archivedAt) return null;
-  const text = body(agent.handle);
-  const place = await decisionPlace(deps.db, userId, review.orgId, review.channelId);
-  const posted = await postPersonMessage(
-    deps,
-    userId,
-    review.orgId,
-    review.channelId,
-    { body: text, threadId: review.threadId, meta },
-    { place },
-  );
-  await reachReviewAuthor(deps, { ...review, agentId: review.agentId }, userId, posted.id, text);
-  return posted.id;
 }
 
 export async function decideVideoReview(

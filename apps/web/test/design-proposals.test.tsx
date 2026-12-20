@@ -139,9 +139,110 @@ test("a proposal shows beside the piece under the curtain, and is adopted or dis
 
   await act(async () => fireEvent.click(within(list).getByRole("button", { name: "Adotar" })));
   await settle(3);
+  // Said in a line of the panel, beside the versions, not in a toast over them.
+  expect(within(main).getByText("Adotada: virou a nova versão.").closest(".dr-said")?.getAttribute("role")).toBe(
+    "status",
+  );
+  expect(document.querySelector(".ac-toasts")?.textContent ?? "").not.toContain("Adotada");
   await act(async () => fireEvent.click(within(list).getAllByRole("button", { name: "Descartar" })[1] as HTMLElement));
   await settle(3);
+  expect(within(main).getByText("Proposta descartada.").closest(".dr-said")).toBeTruthy();
   expect(calls).toEqual([`adopt:${P1}`, `discard:${P2}`]);
+});
+
+test("seeing a proposal brings the comparison into view, gently unless motion is reduced, and focuses it", async () => {
+  const scrolled: ScrollIntoViewOptions[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element, arg?: boolean | ScrollIntoViewOptions) {
+    if (this.classList.contains("dr-stage")) scrolled.push(typeof arg === "object" ? arg : {});
+  };
+  const media = window.matchMedia;
+  let reduced = false;
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes("reduced-motion") ? reduced : false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+  try {
+    await go(review({ proposals: [proposal(P1)] }));
+    const main = screen().getByRole("main");
+    const list = within(main).getByRole("region", { name: "Propostas do agente" });
+    await act(async () => fireEvent.click(within(list).getByRole("button", { name: "Ver ao lado da peça" })));
+    await settle(4);
+    expect(scrolled).toEqual([{ behavior: "smooth", block: "nearest" }]);
+    expect(document.activeElement).toBe(within(main).getByRole("slider", { name: /proposta/ }));
+    // Back to the piece: nothing to bring into view.
+    await act(async () => fireEvent.click(within(list).getByRole("button", { name: "Voltar à peça" })));
+    await settle(3);
+    expect(scrolled).toHaveLength(1);
+    reduced = true;
+    await act(async () => fireEvent.click(within(list).getByRole("button", { name: "Ver ao lado da peça" })));
+    await settle(4);
+    expect(scrolled[1]).toEqual({ behavior: "auto", block: "nearest" });
+  } finally {
+    Element.prototype.scrollIntoView = original;
+    window.matchMedia = media;
+  }
+});
+
+test("a proposal is compared with the version it was made from, drawn from its page when it has no picture", async () => {
+  // V3 was saved by hand in the editor: a page, no pictures. The proposal made on V3 is compared with V3, not V2.
+  await go(
+    review({
+      version: 3,
+      versions: [version(1), version(2), version(3, { pages: [], editedBy: { id: "u1", name: "Ana" } })],
+      proposals: [proposal(P1, { baseVersion: 3 })],
+    }),
+  );
+  const main = screen().getByRole("main");
+  const list = within(main).getByRole("region", { name: "Propostas do agente" });
+  expect(within(list).getByText("Feita sobre a V3")).toBeTruthy();
+  await act(async () => fireEvent.click(within(list).getByRole("button", { name: "Ver ao lado da peça" })));
+  await settle(4);
+  const curtain = within(main).getByRole("slider", { name: /proposta/ });
+  expect(curtain.getAttribute("aria-valuetext")).toBe("À esquerda a V3, à direita a proposta");
+  expect(within(curtain).queryByRole("img")).toBeNull();
+  const page = curtain.querySelector("iframe.dr-compare__frame") as HTMLIFrameElement | null;
+  expect(page).toBeTruthy();
+  expect(page?.getAttribute("title")).toBe("V3, lâmina 1");
+  // It takes no pointer: the curtain does.
+  expect(page?.getAttribute("tabindex")).toBe("-1");
+  expect(within(curtain).getByText("V3")).toBeTruthy();
+});
+
+test("a note a proposal answered reads as resolved by it on the new version", async () => {
+  await go(
+    review({
+      notes: [
+        {
+          id: "n1",
+          version: 2,
+          atMs: null,
+          endMs: null,
+          page: 1,
+          kind: null,
+          x: 0.5,
+          y: 0.5,
+          body: "Deixe o título maior",
+          attachments: [],
+          voice: false,
+          author: { id: "u1", name: "Ana" },
+          sent: true,
+          answeredBy: { version: 2 },
+          createdAt: "",
+        },
+      ],
+    }),
+  );
+  const main = screen().getByRole("main");
+  const notes = within(main).getByRole("region", { name: "Notas" });
+  expect(within(notes).getByText("Deixe o título maior")).toBeTruthy();
+  expect(within(notes).getByText("Ana · Resolvida pela proposta adotada como V2")).toBeTruthy();
 });
 
 test("an older version is discarded after a confirmation; the newest can't be", async () => {

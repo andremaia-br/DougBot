@@ -56,9 +56,10 @@ import { RecordingLevel } from "@/components/video-review/RecordingLevel";
 import { useNoteRecorder } from "@/components/video-review/recorder";
 import { SendNextVersion } from "@/components/video-review/SendWork";
 import type { ReviewWords } from "@/components/video-review/words";
-import { useToast } from "@/lib/toast";
+import { useSaid, useToast } from "@/lib/toast";
 import { CURTAIN_START, curtainAt, curtainKey, olderClip, previousVersion } from "./compare";
 import { LayerPanel } from "./LayerPanel";
+import { BaseFrame, proposalBase, showStage } from "./proposal-base";
 import "./design-review.css";
 
 /*
@@ -168,7 +169,13 @@ function NoteRow({
         {note.body && <span className="vr-note__body">{note.body}</span>}
         <NoteAttachments items={note.attachments} w={w} />
         <span className="vr-note__meta">
-          {[note.author?.name, note.voice ? w.voice : "", note.sent ? w.sent : ""].filter(Boolean).join(" · ")}
+          {[
+            note.author?.name,
+            note.voice ? w.voice : "",
+            note.answeredBy ? w.design.noteAnswered(note.answeredBy.version) : note.sent ? w.sent : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
       </span>
       {mine && !note.sent && (
@@ -222,6 +229,12 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const [proposalId, setProposalId] = useState<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState<number | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  // What a proposal or a version set aside came to, said in a line of the panel: a toast would land over the
+  // versions' selector on a phone. "See beside the piece" brings the stage into view (`showStage`).
+  const { said, say } = useSaid();
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const curtainRef = useRef<HTMLDivElement | null>(null);
+  const [seek, setSeek] = useState(0);
   const failed = () => toast.show(w.failed, "error");
   const voiceFailed = (e: unknown) => toast.show(voiceFailure(w, e) ?? w.failed, "error");
 
@@ -680,13 +693,14 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   const editTitle = !shown?.source ? d.noSource : !open ? d.editClosed : undefined;
 
   // The slide laid over the same slide of the version before it, under a draggable curtain.
-  // A version set aside is never compared with; a proposal is compared with the version it would follow.
+  // A version set aside is never compared with; a proposal, with the version it was made from.
   const comparable = review.versions.filter((v) => !v.archived);
+  const base = proposalView && !slideRemoved && hasSlide ? proposalBase(review.versions, proposalView, slide) : null;
   const older =
     live || slideRemoved || !hasSlide
       ? null
       : proposalView
-        ? previousVersion(comparable, version + 1, slide)
+        ? (base?.version ?? null)
         : previousVersion(comparable, version, slide);
   const comparing = older !== null && mode === "comment" && (proposalView !== null || compare);
 
@@ -697,8 +711,15 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
     ...(draft && draft.page === slide ? [{ id: "draft", x: draft.x, y: draft.y, n: null, sent: false }] : []),
   ];
 
+  // "See beside the piece": once the curtain is on the stage, the stage comes into view and the curtain takes the focus.
+  useEffect(() => {
+    if (seek === 0) return;
+    const id = requestAnimationFrame(() => showStage(stageRef.current, curtainRef.current));
+    return () => cancelAnimationFrame(id);
+  }, [seek]);
+
   const stage = (
-    <div className="dr-stage">
+    <div className="dr-stage" ref={stageRef}>
       <div className="dr-bar">
         {/* A person's piece is its pictures: nothing to edit in place, so no Comentar/Editar (doug-0015). */}
         {!review.sender && (
@@ -849,6 +870,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
           ) : null}
           {comparing && older && (
             <div
+              ref={curtainRef}
               className="dr-compare"
               role="slider"
               tabIndex={0}
@@ -877,13 +899,25 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                 setCurtain(next);
               }}
             >
-              <img
-                className="dr-picture dr-compare__older"
-                src={pageUrl(older.version, slide, zoom > 1 ? undefined : 1200)}
-                alt={d.versionSlide(older.version, slide)}
-                draggable={false}
-                style={{ clipPath: olderClip(curtain) }}
-              />
+              {base && !base.picture ? (
+                <BaseFrame
+                  orgId={org.id}
+                  reviewId={review.id}
+                  version={older.version}
+                  slide={slide}
+                  width={size.w * k}
+                  clip={olderClip(curtain)}
+                  title={d.versionSlide(older.version, slide)}
+                />
+              ) : (
+                <img
+                  className="dr-picture dr-compare__older"
+                  src={pageUrl(older.version, slide, zoom > 1 ? undefined : 1200)}
+                  alt={d.versionSlide(older.version, slide)}
+                  draggable={false}
+                  style={{ clipPath: olderClip(curtain) }}
+                />
+              )}
               <span className="dr-compare__tag" data-side="older" data-hidden={curtain < 0.12 || undefined}>
                 V{older.version}
               </span>
@@ -1139,6 +1173,12 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
               </Button>
             )}
           </div>
+          {said && (
+            <p key={said.at} className="dr-said ac-iconline" role="status">
+              <Icon name="check" size={14} />
+              <span>{said.text}</span>
+            </p>
+          )}
           {!isLatest && shown && !shown.archived && !dirty && (
             <div className="dr-acts">
               <Button size="sm" variant="ghost" icon="archiveBox" onClick={() => setConfirmArchive(shown.version)}>
@@ -1216,6 +1256,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                             setVersion(latest);
                             setCurtain(CURTAIN_START);
                             setProposalId(showing ? null : p.id);
+                            if (!showing) setSeek((n) => n + 1);
                           }}
                         >
                           {showing ? d.proposalHide : d.proposalSee}
@@ -1228,7 +1269,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                           discardProposal.mutate(p.id, {
                             onSuccess: () => {
                               if (showing) setProposalId(null);
-                              toast.show(d.proposalDiscarded);
+                              say(d.proposalDiscarded);
                             },
                             onError: failed,
                           })
@@ -1247,7 +1288,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                             adopt.mutate(p.id, {
                               onSuccess: () => {
                                 setProposalId(null);
-                                toast.show(d.adopted);
+                                say(d.adopted);
                               },
                               onError: failed,
                             })
@@ -1419,7 +1460,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                       onClick={() =>
                         archiveVersion.mutate(
                           { version: v.version, archived: false },
-                          { onSuccess: () => toast.show(d.versionRestored(v.version)), onError: failed },
+                          { onSuccess: () => say(d.versionRestored(v.version)), onError: failed },
                         )
                       }
                     >
@@ -1493,7 +1534,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                   onSuccess: () => {
                     setConfirmArchive(null);
                     setVersion(latest);
-                    toast.show(d.versionDiscarded(n));
+                    say(d.versionDiscarded(n));
                   },
                   onError: failed,
                 },

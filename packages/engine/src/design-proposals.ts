@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, ne, schema } from "@dougbot/db";
 import { type ArtifactActor, trashRows } from "./artifacts";
+import { deliverNotice, publishDelivery } from "./delivery";
 import { checkDesignPage, type DesignFinding, findingLines } from "./design-check";
 import { editDesign } from "./design-edit";
 import { checkSlidePictures, checkSource, DESIGN_EDITS_SCHEMA, slidePicture } from "./design-reviews";
@@ -7,6 +8,7 @@ import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import type { DesignPreviewWidth } from "./file-reader";
 import { syncTaskForReviewEvent } from "./portal-task-apply";
 import { replyThreadOf } from "./runs";
+import { type JsonSchema, validateJson } from "./tools/json-schema";
 import type { ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
 import {
   cleanReviewText,
@@ -14,12 +16,11 @@ import {
   requireVideoReview,
   reviewPath,
   reviewSummaries,
-  tellReviewAgent,
   type VideoReviewDeps,
   type VideoReviewSummary,
 } from "./video-reviews";
 
-const { designProposals, videoReviewNotes, videoReviews, videoReviewVersions, users } = schema;
+const { agents, designProposals, videoReviewNotes, videoReviews, videoReviewVersions, users } = schema;
 
 /*
  * An agent's proposed change to a design piece (docs/adr/doug-0010-design-review.md, addendum 2026-12-20, part 2).
@@ -183,12 +184,82 @@ export async function proposeDesignEdit(
 
 const toolText = (value: unknown) => (typeof value === "string" ? value : "");
 
+/** `DESIGN_EDITS_SCHEMA` without its closed objects: what it lists stays for the model, an unknown key reaches `execute`. */
+function opened(schema: JsonSchema): JsonSchema {
+  const out: JsonSchema = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === "additionalProperties" && value === false) continue;
+    if (key === "properties" && value && typeof value === "object") {
+      out.properties = Object.fromEntries(
+        Object.entries(value as Record<string, JsonSchema>).map(([name, sub]) => [name, opened(sub)]),
+      );
+    } else if (key === "items" && value && typeof value === "object" && !Array.isArray(value)) {
+      out.items = opened(value as JsonSchema);
+    } else out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * The edits as `propose_design_edit` offers them: the tool gateway checks types and bounds, but a key the edits don't
+ * take (a `text_shadow` in `style`) passes it, so the refusal says in words what is taken (`editsRefusal`), as the
+ * tool's other refusals do, instead of a bare schema line.
+ */
+const PROPOSAL_EDITS_SCHEMA = opened(DESIGN_EDITS_SCHEMA as JsonSchema);
+
+const keysOf = (schema: unknown): string[] =>
+  Object.keys(((schema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {}) as object);
+const EDIT_ITEM = (DESIGN_EDITS_SCHEMA as { items: JsonSchema }).items;
+const EDIT_KEYS = keysOf(EDIT_ITEM);
+const STYLE_KEYS = keysOf((EDIT_ITEM.properties as Record<string, unknown>).style);
+const MOVE_KEYS = keysOf((EDIT_ITEM.properties as Record<string, unknown>).move);
+
+/** Why the edits can't be proposed, in words the agent acts on; null when their shape is right. */
+export function editsRefusal(edits: unknown): string | null {
+  const problems = validateJson(DESIGN_EDITS_SCHEMA as JsonSchema, edits, "edits");
+  if (problems.length === 0) return null;
+  const styles = new Set<string>();
+  const lines: string[] = [];
+  for (const problem of problems) {
+    const style = /^edits\[(\d+)\]\.style\.([^.:]+): not allowed$/.exec(problem);
+    if (style) {
+      styles.add(style[2] as string);
+      lines.push(`edit ${Number(style[1]) + 1}: \`style\` has no \`${style[2]}\``);
+      continue;
+    }
+    const move = /^edits\[(\d+)\]\.move\.([^.:]+): not allowed$/.exec(problem);
+    if (move) {
+      lines.push(`edit ${Number(move[1]) + 1}: \`move\` takes only ${MOVE_KEYS.join(" and ")}, in pixels`);
+      continue;
+    }
+    const key = /^edits\[(\d+)\]\.([^.:]+): not allowed$/.exec(problem);
+    if (key) {
+      lines.push(`edit ${Number(key[1]) + 1}: an edit has no \`${key[2]}\` (it takes ${EDIT_KEYS.join(", ")})`);
+      continue;
+    }
+    lines.push(problem.replace(/^edits\[(\d+)\]/, (_m, i: string) => `edit ${Number(i) + 1}`));
+  }
+  const unique = [...new Set(lines)];
+  return [
+    "these edits can't be applied by layer:",
+    ...unique.map((line) => `- ${line}`),
+    ...(styles.size > 0
+      ? [
+          `\`style\` takes only: ${STYLE_KEYS.join(", ")}.`,
+          `For anything else (${[...styles].join(", ")}, a gradient, a filter), change the page yourself and propose it whole: \`page_artifact_id\` with its \`pages\`.`,
+        ]
+      : []),
+  ].join("\n");
+}
+
 /** `propose_design_edit`: offered beside `send_design_for_review`, for an agent in a run. */
 export function proposeDesignTool(deps: VideoReviewDeps): ToolDefinition {
   return {
     name: PROPOSE_DESIGN_EDIT_TOOL,
     description:
-      'Propose a change to a design piece you sent with send_design_for_review, for the team to adopt or discard, without making a new version: they see it beside the piece (a curtain to compare) and press Adotar (it becomes the next version) or Descartar (it is gone). Use it when a note asks for something you can show ("título menor", "outra cor", "sobe a foto") or when you want to suggest an improvement; when the team already asked for changes and decided, send the next version instead. Only for pieces built as a page (with `source_artifact_id`); a piece of pictures alone and a video can\'t take proposals. Give either `edits`, by layer, applied by the server to the newest version\'s page as in edit_design (text, color, size, position, a layer swapped or adjusted), or a whole new page: `page_artifact_id` (the HTML, everything inlined, as send_design_for_review asks) with its slides as pictures in `pages`. `summary`: one line the team reads, what changes. `note_id`: the note it answers, from read_review, when it answers one. At most 5 proposals wait on a piece. You are told in this conversation when one is adopted or discarded.',
+      'Propose a change to a design piece you sent with send_design_for_review, for the team to adopt or discard, without making a new version: they see it beside the piece (a curtain to compare) and press Adotar (it becomes the next version) or Descartar (it is gone). Use it when a note asks for something you can show ("título menor", "outra cor", "sobe a foto") or when you want to suggest an improvement; when the team already asked for changes and decided, send the next version instead. Only for pieces built as a page (with `source_artifact_id`); a piece of pictures alone and a video can\'t take proposals. Give either `edits`, by layer, applied by the server to the newest version\'s page as in edit_design (text, color, size, position, a layer swapped or adjusted; `style` takes ' +
+      `${STYLE_KEYS.join(", ")} only, so a shadow, a gradient or a filter needs a whole page)` +
+      ", or a whole new page: `page_artifact_id` (the HTML, everything inlined, as send_design_for_review asks) with its slides as pictures in `pages`. `summary`: one line the team reads, what changes. `note_id`: the note it answers (read_review gives each note's note_id): give it whenever the proposal answers a note, so adopting the proposal resolves that note. At most 5 proposals wait on a piece. You are told in this conversation when one is adopted or discarded.",
     scope: "",
     inputSchema: {
       type: "object",
@@ -196,7 +267,7 @@ export function proposeDesignTool(deps: VideoReviewDeps): ToolDefinition {
         review_id: { type: "string", minLength: 36, maxLength: 36 },
         summary: { type: "string", minLength: 1, maxLength: SUMMARY_CHARS },
         note_id: { type: "string", minLength: 36, maxLength: 36 },
-        edits: DESIGN_EDITS_SCHEMA,
+        edits: PROPOSAL_EDITS_SCHEMA,
         page_artifact_id: { type: "string", minLength: 36, maxLength: 36 },
         pages: {
           type: "array",
@@ -211,6 +282,8 @@ export function proposeDesignTool(deps: VideoReviewDeps): ToolDefinition {
     },
     describe: () => ({ title: "Propose a change to a piece" }),
     async execute(input, ctx): Promise<ToolOutput> {
+      const refused = input.edits === undefined || input.edits === null ? null : editsRefusal(input.edits);
+      if (refused) return { content: `Not proposed: ${refused}`, isError: true };
       try {
         const made = await proposeDesignEdit(deps, ctx, {
           reviewId: toolText(input.review_id),
@@ -259,6 +332,41 @@ async function nameOf(deps: Pick<VideoReviewDeps, "db">, userId: string) {
 }
 
 const quoted = (text: string) => `"${text.replace(/\s+/g, " ").trim().slice(0, 200)}"`;
+
+/**
+ * What a person did on a design piece that its agent must know before its next step (an adopted or discarded
+ * proposal, a version set aside or restored; doug-0010, addendum 2026-12-20, parts 2 and 3): a notice only the agent
+ * reads (`review_event`), never a message in the person's name. People saw it happen on the review's screen, so the
+ * conversation gets no line, no @mention and no new card of the piece; the ids are in what the agent reads only. It
+ * joins the agent's run working there, or starts one.
+ */
+export async function tellReviewAgent(
+  deps: Pick<VideoReviewDeps, "db" | "pubsub">,
+  userId: string,
+  review: { orgId: string; id: string; agentId: string | null; channelId: string; threadId: string | null },
+  text: string,
+  refs: Record<string, string>,
+  meta: Record<string, unknown>,
+): Promise<string | null> {
+  if (!review.agentId) return null;
+  const [agent] = await deps.db
+    .select({ archivedAt: agents.archivedAt })
+    .from(agents)
+    .where(and(eq(agents.orgId, review.orgId), eq(agents.id, review.agentId)));
+  if (!agent || agent.archivedAt) return null;
+  const delivered = await deliverNotice(deps.db, {
+    orgId: review.orgId,
+    agentId: review.agentId,
+    channelId: review.channelId,
+    threadId: review.threadId,
+    hop: 0,
+    stretchId: null,
+    notice: { kind: "review_event", text, refs: { ...refs, reviewId: review.id, personId: userId } },
+    meta,
+  });
+  await publishDelivery(deps.pubsub, delivered).catch(() => {});
+  return delivered.message.id;
+}
 
 async function noteBody(deps: Pick<VideoReviewDeps, "db">, noteId: string | null) {
   if (!noteId) return null;
@@ -339,12 +447,20 @@ export async function adoptDesignProposal(
       .update(videoReviews)
       .set({ version, status: "in_review", archivedReason: null, decidedBy: null, decidedAt: null, updatedAt: now })
       .where(eq(videoReviews.id, review.id));
-    // The note the proposal answered is answered; the rest still waits for the decision, on the new version.
+    // The note the proposal answered goes to the new version resolved (sent, never again to the agent); the proposal,
+    // adopted with its `note_id`, is the record of what resolved it (`answeredBy` on reading the review). The rest
+    // still waits for the decision, on the new version.
     if (proposal.noteId) {
       await tx
         .update(videoReviewNotes)
-        .set({ sentAt: now })
-        .where(and(eq(videoReviewNotes.id, proposal.noteId), isNull(videoReviewNotes.sentAt)));
+        .set({ sentAt: now, version })
+        .where(
+          and(
+            eq(videoReviewNotes.reviewId, review.id),
+            eq(videoReviewNotes.id, proposal.noteId),
+            isNull(videoReviewNotes.sentAt),
+          ),
+        );
     }
     await tx
       .update(videoReviewNotes)
@@ -378,12 +494,12 @@ export async function adoptDesignProposal(
     deps,
     userId,
     review,
-    (handle) =>
-      [
-        `@${handle} ${who} adotou a sua proposta ${quoted(proposal.summary)} para «${review.title}»: ela virou a V${next} (review_id ${review.id}).`,
-        `A V${next} é a base daqui em diante: HTML artifact_id ${proposal.sourceArtifactId}. A peça segue em revisão.`,
-        ...(answered ? [`Ela respondia à nota ${quoted(answered)}, que fica resolvida.`] : []),
-      ].join("\n"),
+    [
+      `${who} adopted your proposal ${quoted(proposal.summary)} on «${review.title}» (review_id ${review.id}, proposal_id ${proposal.id}): it is now V${next}, in review.`,
+      `V${next} is the base from here on: its HTML is artifact_id ${proposal.sourceArtifactId}.`,
+      ...(answered ? [`It answered the note ${quoted(answered)}, which is resolved now.`] : []),
+    ].join("\n"),
+    { proposalId: proposal.id, outcome: "adopted", version: String(next) },
     { designProposal: { reviewId: review.id, proposalId: proposal.id, outcome: "adopted", version: next } },
   ).catch(() => null);
   const [summary] = await reviewSummaries(deps.db, orgId, [review.id]);
@@ -440,13 +556,13 @@ export async function discardDesignProposal(
     deps,
     userId,
     review,
-    (handle) =>
-      [
-        `@${handle} ${who} descartou a sua proposta ${quoted(proposal.summary)} para «${review.title}» (review_id ${review.id}). Não use essa proposta: a V${review.version} continua sendo a versão atual.`,
-        ...(answered
-          ? [`A nota ${quoted(answered)} continua aberta: espere a decisão da revisão ou proponha outro caminho.`]
-          : []),
-      ].join("\n"),
+    [
+      `${who} discarded your proposal ${quoted(proposal.summary)} on «${review.title}» (review_id ${review.id}, proposal_id ${proposal.id}). Don't use it: V${review.version} is still the current version.`,
+      ...(answered
+        ? [`The note ${quoted(answered)} is still open: wait for the review's decision, or propose another way.`]
+        : []),
+    ].join("\n"),
+    { proposalId: proposal.id, outcome: "discarded" },
     { designProposal: { reviewId: review.id, proposalId: proposal.id, outcome: "discarded" } },
   ).catch(() => null);
   return { discarded: true };
@@ -498,10 +614,10 @@ export async function setDesignVersionArchived(
     deps,
     userId,
     review,
-    (handle) =>
-      archived
-        ? `@${handle} ${who} descartou a V${version} de «${review.title}» (review_id ${review.id}): ela saiu da lista de versões. Não use a V${version} como base nem como referência; a atual é a V${review.version}.`
-        : `@${handle} ${who} restaurou a V${version} de «${review.title}» (review_id ${review.id}): ela voltou à lista de versões. A atual continua sendo a V${review.version}.`,
+    archived
+      ? `${who} set V${version} of «${review.title}» aside (review_id ${review.id}): it left the list of versions. Don't use V${version} as a base or a reference; the current one is V${review.version}.`
+      : `${who} brought V${version} of «${review.title}» back (review_id ${review.id}): it is in the list of versions again. The current one is still V${review.version}.`,
+    { version: String(version), outcome: archived ? "archived" : "restored" },
     { designVersion: { reviewId: review.id, version, archived } },
   ).catch(() => null);
   return { version, archived };
