@@ -195,6 +195,7 @@ function setup(){
   if (slides.length > 1 || slides[0] !== document.body) document.documentElement.classList.add("ed-one");
 }
 
+function alive(el){ return document.documentElement.contains(el); }
 function layerAt(x, y){
   var stack = document.elementsFromPoint(x, y);
   for (var i = 0; i < stack.length; i++) {
@@ -211,7 +212,7 @@ function layersMsg(){
   var list = [];
   Object.keys(byId).forEach(function(id){
     var l = byId[id];
-    if (l.slide !== st.slide) return;
+    if (l.slide !== st.slide || !alive(l.el)) return;
     var kind = kindOf(l.el);
     list.push({ id: id, name: nameOf(l.el, kind), kind: kind, hidden: l.el.style.visibility === "hidden" });
   });
@@ -237,6 +238,7 @@ function info(el){
     color: hex(cs.color),
     fill: kind === "shape" ? hex(cs.backgroundColor) : null,
     opacity: Math.round(parseFloat(cs.opacity) * 100),
+    blur: blurOf(el),
     rotate: Math.round(px(el.style.rotate || cs.rotate)),
     scale: Math.round((parseFloat(el.style.scale || (cs.scale === "none" ? "1" : cs.scale)) || 1) * 100),
     hidden: el.style.visibility === "hidden",
@@ -244,6 +246,7 @@ function info(el){
     parent: !!groupOf(el)
   };
 }
+function blurOf(el){ var m = /blur\(([\d.]+)px\)/.exec(el.style.filter || ""); return m ? Math.round(parseFloat(m[1])) : 0; }
 function selMsg(){ post({ ed: "selected", info: info(st.sel), count: st.multi.length }); }
 function historyMsg(){ post({ ed: "history", changes: past.length, undo: past.length > 0, redo: future.length > 0 }); }
 
@@ -316,10 +319,28 @@ function recordMany(list, key){
   future = [];
   historyMsg();
 }
+function place(op, adding){
+  if (adding) op.parent.insertBefore(op.el, op.next && op.next.parentNode === op.parent ? op.next : null);
+  else if (op.el.parentNode) op.el.parentNode.removeChild(op.el);
+}
 function travel(from, to, back){
   var step = from.pop();
   if (!step) return;
   to.push(step);
+  if (step.ops) {
+    var ops = back ? step.ops.slice().reverse() : step.ops;
+    ops.forEach(function(op){ place(op, (op.kind === "add") !== back); });
+    var back_in = ops.filter(function(op){ return (op.kind === "add") !== back; });
+    if (back_in.length) {
+      var first = byId[back_in[0].id];
+      if (first.slide !== st.slide) goSlide(first.slide);
+      select(back_in[0].el);
+      back_in.slice(1).forEach(function(op){ select(op.el, true); });
+    } else select(null);
+    layersMsg();
+    historyMsg();
+    return;
+  }
   var els = step.items.map(function(it){ var l = byId[it.id]; restore(l.el, back ? it.before : it.after); return l; });
   if (els[0].slide !== st.slide) goSlide(els[0].slide);
   select(els[0].el);
@@ -344,7 +365,7 @@ function groupOf(el){
   var p = el.parentElement;
   var slide = slides[st.slide - 1];
   if (!p || p === slide || p === document.body) return null;
-  var inside = Object.keys(byId).filter(function(id){ return p.contains(byId[id].el); }).length;
+  var inside = Object.keys(byId).filter(function(id){ return alive(byId[id].el) && p.contains(byId[id].el); }).length;
   return inside > 1 ? p : null;
 }
 
@@ -352,7 +373,7 @@ function apply(id, patch){
   var l = byId[id];
   if (!l) return;
   var many = st.multi.length > 1 && st.multi.indexOf(l.el) >= 0 &&
-    (patch.hidden !== undefined || patch.opacity !== undefined || patch.z !== undefined || patch.reset);
+    (patch.hidden !== undefined || patch.opacity !== undefined || patch.blur !== undefined || patch.z !== undefined || patch.reset);
   var targets = many ? st.multi.slice() : [l.el];
   var list = targets.map(function(el){ return { el: el, before: snapshot(el) }; });
   targets.forEach(function(el){ change(el, patch); });
@@ -379,6 +400,11 @@ function change(el, patch){
     if (patch.scale !== undefined) t.s = patch.scale / 100;
     setTransform(el, t);
   }
+  if (patch.blur !== undefined) {
+    var rest = (el.style.filter || "").replace(/blur\([^)]*\)/g, "").trim();
+    var next = (patch.blur > 0 ? "blur(" + patch.blur + "px) " : "") + rest;
+    if (next.trim()) el.style.filter = next.trim(); else el.style.removeProperty("filter");
+  }
   if (patch.hidden !== undefined) el.style.visibility = patch.hidden ? "hidden" : "";
   if (patch.z !== undefined) {
     var cs = getComputedStyle(el);
@@ -393,6 +419,47 @@ function change(el, patch){
     img.style.objectPosition = (patch.posX !== undefined ? patch.posX : px(pos[0])) + "% " + (patch.posY !== undefined ? patch.posY : px(pos[1] || "50")) + "%";
   }
   if (patch.reset) restore(el, original[id]);
+}
+
+function target(){ return st.multi.length ? st.multi.slice() : (st.sel ? [st.sel] : []); }
+function push(ops){
+  past.push({ items: [], ops: ops, key: null, at: Date.now() });
+  future = [];
+  historyMsg();
+}
+function duplicate(){
+  var made = [];
+  target().forEach(function(el){
+    var from = byId[el.getAttribute("data-ed-id")];
+    if (!from || !el.parentNode) return;
+    var copy = el.cloneNode(true);
+    [copy].concat(Array.prototype.slice.call(copy.querySelectorAll("[data-ed-id]"))).forEach(function(n){ n.removeAttribute("data-ed-id"); });
+    var id = "l" + (++seq);
+    copy.setAttribute("data-ed-id", id);
+    copy.setAttribute("data-layer", nameOf(el, kindOf(el)) + " " + words("copy", "(copy)"));
+    el.parentNode.insertBefore(copy, el.nextSibling);
+    var t = transformOf(copy); t.x += 24; t.y += 24; setTransform(copy, t);
+    byId[id] = { el: copy, slide: from.slide };
+    original[id] = snapshot(copy);
+    made.push({ kind: "add", id: id, el: copy, parent: copy.parentNode, next: copy.nextSibling });
+  });
+  if (!made.length) return;
+  push(made);
+  select(made[0].el);
+  made.slice(1).forEach(function(op){ select(op.el, true); });
+  layersMsg();
+}
+function removeLayers(){
+  var gone = [];
+  target().forEach(function(el){
+    if (!el.parentNode) return;
+    gone.push({ kind: "remove", id: el.getAttribute("data-ed-id"), el: el, parent: el.parentNode, next: el.nextSibling });
+    el.parentNode.removeChild(el);
+  });
+  if (!gone.length) return;
+  push(gone);
+  select(null);
+  layersMsg();
 }
 
 // ---------- selecting and editing ----------
@@ -644,6 +711,8 @@ function command(m){
   else if (m.ed === "text") { if (st.sel) startText(st.sel); }
   else if (m.ed === "adding") st.adding = !!m.on;
   else if (m.ed === "set") apply(m.id, m.patch || {});
+  else if (m.ed === "duplicate") duplicate();
+  else if (m.ed === "remove") removeLayers();
   else if (m.ed === "undo") travel(past, future, true);
   else if (m.ed === "redo") travel(future, past, false);
   else if (m.ed === "serialize") post({ ed: "page", req: m.req, html: serialize() });
@@ -708,6 +777,8 @@ export interface LayerInfo {
   fill: string | null;
   /** 0–100. */
   opacity: number;
+  /** Gaussian blur in px; 0 is none. */
+  blur: number;
   rotate: number;
   /** Percent. */
   scale: number;
@@ -726,6 +797,7 @@ export type LayerPatch = Partial<{
   color: string;
   fill: string;
   opacity: number;
+  blur: number;
   rotate: number;
   scale: number;
   hidden: boolean;
@@ -748,6 +820,8 @@ export type FrameCommand =
   | { ed: "parent" }
   | { ed: "text" }
   | { ed: "adding"; on: boolean }
+  | { ed: "duplicate" }
+  | { ed: "remove" }
   | { ed: "set"; id: string; patch: LayerPatch }
   | { ed: "undo" }
   | { ed: "redo" }

@@ -114,6 +114,8 @@ export function LayerPanel({
   onToggle,
   onPatch,
   onParent,
+  onDuplicate,
+  onRemove,
   onRewrite,
   onPhoto,
   onUndo,
@@ -139,6 +141,8 @@ export function LayerPanel({
   onToggle: (id: string, hidden: boolean) => void;
   onPatch: (patch: LayerPatch) => void;
   onParent: () => void;
+  onDuplicate: () => void;
+  onRemove: () => void;
   onRewrite: () => void;
   onPhoto: (file: File) => void;
   onUndo: () => void;
@@ -220,6 +224,12 @@ export function LayerPanel({
               <Button size="sm" icon={s.hidden ? "eye" : "eyeOff"} onClick={() => onPatch({ hidden: !s.hidden })}>
                 {s.hidden ? d.show : d.hide}
               </Button>
+              <Button size="sm" icon="copy" onClick={onDuplicate}>
+                {d.duplicate}
+              </Button>
+              <Button size="sm" icon="trash" onClick={onRemove}>
+                {d.remove}
+              </Button>
               <Button size="sm" variant="ghost" icon="refresh" onClick={() => onPatch({ reset: true })}>
                 {d.reset}
               </Button>
@@ -231,6 +241,14 @@ export function LayerPanel({
               max={100}
               unit="%"
               onChange={(v) => onPatch({ opacity: v, key: "opacity" })}
+            />
+            <Slider
+              label={d.blur}
+              value={s.blur}
+              min={0}
+              max={40}
+              unit="px"
+              onChange={(v) => onPatch({ blur: v, key: "blur" })}
             />
           </>
         ) : (
@@ -253,6 +271,12 @@ export function LayerPanel({
                   {d.group}
                 </Button>
               )}
+              <Button size="sm" icon="copy" onClick={onDuplicate}>
+                {d.duplicate}
+              </Button>
+              <Button size="sm" icon="trash" onClick={onRemove}>
+                {d.remove}
+              </Button>
               <Button size="sm" variant="ghost" icon="refresh" onClick={() => onPatch({ reset: true })}>
                 {d.reset}
               </Button>
@@ -386,6 +410,14 @@ export function LayerPanel({
               max={100}
               unit="%"
               onChange={(v) => onPatch({ opacity: v, key: "opacity" })}
+            />
+            <Slider
+              label={d.blur}
+              value={s.blur}
+              min={0}
+              max={40}
+              unit="px"
+              onChange={(v) => onPatch({ blur: v, key: "blur" })}
             />
           </>
         )}
