@@ -413,8 +413,11 @@ describe("design proposals", () => {
     ]);
     // Kept: its slides and page still read.
     expect(await designSource(deps(), f.owner.id, f.org.id, review.id, 1)).toBe(html);
-    // The piece's cover never comes from a version set aside (V2 has no pictures: made by hand).
-    expect(view.cover).toBeNull();
+    // The piece's cover never comes from a version set aside: V2, saved by hand and pictured by the server's
+    // browser, gives it.
+    const pagesOf = (n: number) => view.versions.find((v) => v.version === n)?.pages ?? [];
+    expect(pagesOf(1)).not.toContain(view.cover);
+    expect(view.cover).toBe(pagesOf(2)[0] ?? null);
     let told = await toldAgent();
     expect(told.text).toContain("set V1 of «Carrossel» aside");
     expect(told.meta).toMatchObject({ designVersion: { version: 1, archived: true } });

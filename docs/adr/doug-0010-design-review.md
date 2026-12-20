@@ -212,3 +212,17 @@ neither.
    they don't take (`text_shadow` in `style`) reaches the tool, which refuses it naming what `style` and an edit take
    and pointing to a whole page for the rest (`editsRefusal`), as its other refusals do; types and bounds are still the
    tool gateway's.
+
+## Addendum 2026-12-20, editor: a version saved by hand is pictured too, and compared like any other
+
+- **Pictured where the server can.** Saving in the editor (§5) opens the saved page in the server's browser, with its
+  own scripts, and pictures each slide whole (`pictureDesignPage`: the same `PageWork` and slide marks as `edit_design`).
+  The pictures become the person's files beside the page and the version's `pages`, so the magnifier, a point's color,
+  the curtain, drawing and the delivery read it like any other; the decision tells the agent the slides are already
+  pictures. Where the server has no browser for pages, or it fails, the version is its page alone, as before, and the
+  magnifier and a point's color say they need a picture.
+- **The version before is the one before.** Comparing a slide takes the nearest older version that shows it: its
+  picture, or, for a version that is only its page, the page itself, run as in the editor on that slide and scaled whole
+  into the board at the slide's own size. A version made by hand is no longer skipped.
+- **Editar is offered only for a version with a page to edit**; a version that is only pictures (a PDF or Office file
+  turned into slides) shows no Editar at all.

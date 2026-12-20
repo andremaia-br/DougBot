@@ -62,7 +62,10 @@ function base64Url(page: string) {
 export function usePageUrl(page: string, ready: boolean, { nullOrigin = false } = {}) {
   const first: Load = nullOrigin ? "base64" : "blob";
   const [load, setLoad] = useState<Load>(first);
-  const [url, setUrl] = useState<string | null>(null);
+  // The address with the page and the way it was made for: one made for another page is never handed out. A version
+  // switched in the design review kept the last page's blob address, already revoked, for a render: the new frame
+  // opened it and the browser showed its "file not found" page before the new page came.
+  const [made, setMade] = useState<{ page: string; load: Load; url: string } | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new page starts over
   useEffect(() => {
@@ -72,17 +75,18 @@ export function usePageUrl(page: string, ready: boolean, { nullOrigin = false } 
   useEffect(() => {
     if (load === "failed" || !page) return;
     if (load === "base64") {
-      setUrl(base64Url(page));
+      setMade({ page, load, url: base64Url(page) });
       return;
     }
     if (load === "data" || typeof URL.createObjectURL !== "function") {
-      setUrl(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
+      setMade({ page, load, url: `data:text/html;charset=utf-8,${encodeURIComponent(page)}` });
       return;
     }
     const next = URL.createObjectURL(new Blob([page], { type: "text/html" }));
-    setUrl(next);
+    setMade({ page, load, url: next });
     return () => URL.revokeObjectURL(next);
   }, [page, load]);
+  const url = made && made.page === page && made.load === load ? made.url : null;
 
   // Some browsers refuse a blob page in a sandboxed frame: try a data URL, then say so.
   useEffect(() => {

@@ -137,7 +137,7 @@ test("a tap on the slide opens a note there; saving sends its slide", async () =
   expect(calls).toContain("note:1:título maior");
 });
 
-test("Editar stays locked on pictures only and once decided", async () => {
+test("Editar shows only for a version with a page to edit, and stays locked once decided", async () => {
   await go(
     review({
       versions: [
@@ -154,7 +154,14 @@ test("Editar stays locked on pictures only and once decided", async () => {
       ],
     }),
   );
-  expect(screen().getByText("Esta versão é só imagem: não há o que editar.")).toBeTruthy();
+  // Only pictures (a PDF turned into slides, say): no Editar at all, rather than one that does nothing.
+  const main = screen().getByRole("main");
+  expect(within(main).queryByRole("radio", { name: "Editar" })).toBeNull();
+  expect(within(main).queryByText("Editar")).toBeNull();
+  expect(within(main).queryByText("Esta versão é só imagem: não há o que editar.")).toBeNull();
+  // The E key doesn't open an editor there either.
+  await act(async () => fireEvent.keyDown(window, { key: "e" }));
+  expect(main.querySelector(".dr-panel")).toBeNull();
   cleanup();
   await go(review({ status: "approved" }));
   expect(screen().getByText("Só a versão mais nova, em revisão, pode ser editada.")).toBeTruthy();
@@ -241,4 +248,26 @@ test("approving with unsent comments asks for confirmation first", async () => {
   await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Aprovar mesmo assim" })));
   await settle(4);
   expect(calls).toEqual(["decide:approve"]);
+});
+
+test("V4 compares with the V3 made by hand (page only), shown from its page under the curtain", async () => {
+  const pictured = (n: number) => ({
+    version: n,
+    artifactId: `v${n}`,
+    note: "",
+    light: false,
+    pages: [`v${n}p1`],
+    source: true,
+    editedBy: null,
+    createdAt: "",
+  });
+  const byHand = { ...pictured(3), pages: [], editedBy: { id: "u1", name: "Ana" } };
+  await go(review({ version: 4, versions: [pictured(1), pictured(2), byHand, pictured(4)], notes: [] }));
+  const main = screen().getByRole("main");
+  const button = within(main).getByRole("button", { name: "Comparar com a V3" });
+  await act(async () => fireEvent.click(button));
+  await settle(5);
+  const curtain = within(main).getByRole("slider", { name: /cortina|Cortina|curtain/i });
+  expect(curtain.querySelector("img.dr-compare__older")).toBeNull();
+  expect(curtain.querySelector(".dr-compare__page iframe[title='V3, lâmina 1']")).toBeTruthy();
 });

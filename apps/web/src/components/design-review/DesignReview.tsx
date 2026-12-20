@@ -31,6 +31,7 @@ import {
   Button,
   Chip,
   type ChipTone,
+  composes,
   Dialog,
   DialogFooter,
   Field,
@@ -38,6 +39,7 @@ import {
   Segmented,
   Spinner,
   Textarea,
+  typingInField,
 } from "@dougbot/ui";
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -57,9 +59,10 @@ import { useNoteRecorder } from "@/components/video-review/recorder";
 import { SendNextVersion } from "@/components/video-review/SendWork";
 import type { ReviewWords } from "@/components/video-review/words";
 import { useSaid, useToast } from "@/lib/toast";
-import { CURTAIN_START, curtainAt, curtainKey, olderClip, previousVersion } from "./compare";
+import { CURTAIN_START, curtainAt, curtainKey, hasPicture, olderClip, previousVersion } from "./compare";
 import { LayerPanel } from "./LayerPanel";
 import { BaseFrame, proposalBase, showStage } from "./proposal-base";
+import { VersionFrame } from "./VersionFrame";
 import "./design-review.css";
 
 /*
@@ -660,8 +663,12 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   keysLatest.current = keys;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A key typed into a field (any input, a text box, a select, an editable text) or still being composed is the
+      // field's: single keys here are shortcuts only on the page itself.
+      if (typingInField(e.target) || composes(e)) return;
       const el = e.target instanceof Element ? e.target : null;
-      if (el?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")) return;
+      if (el?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='dialog']"))
+        return;
       if (e.altKey) return;
       if (keysLatest.current(e.key, e.shiftKey, e.metaKey || e.ctrlKey)) e.preventDefault();
     };
@@ -690,14 +697,19 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
     proposalView ? proposalUrl(proposalView.id, slide, wPx) : pageUrl(version, slide, wPx);
   const slideIsLoaded = Boolean(slideLoaded[slideKey]);
   const slideNotes = (n: number) => notes.filter((x) => x.page === n && !x.sent).length;
-  const editTitle = !shown?.source ? d.noSource : !open ? d.editClosed : undefined;
+  // Editar is there only when the version has a page to edit: a version that is only pictures (a PDF or Office file
+  // turned into slides, a person's pictures) has nothing to open, and a button that did nothing said nothing either.
+  const editable = Boolean(shown?.source);
+  const editTitle = editable && !open ? d.editClosed : undefined;
 
   // The slide laid over the same slide of the version before it, under a draggable curtain.
-  // A version set aside is never compared with; a proposal, with the version it was made from.
+  // A version set aside is never compared with; a proposal, with the version it was made from. The slide shows as a
+  // picture or, for a version that is only its page, live: either is compared with the version right before it, which
+  // may itself be only a page (then shown from it, fitted the same).
   const comparable = review.versions.filter((v) => !v.archived);
   const base = proposalView && !slideRemoved && hasSlide ? proposalBase(review.versions, proposalView, slide) : null;
   const older =
-    live || slideRemoved || !hasSlide
+    slideRemoved || (!hasSlide && !live)
       ? null
       : proposalView
         ? (base?.version ?? null)
@@ -722,7 +734,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
     <div className="dr-stage" ref={stageRef}>
       <div className="dr-bar">
         {/* A person's piece is its pictures: nothing to edit in place, so no Comentar/Editar (doug-0015). */}
-        {!review.sender && (
+        {!review.sender && editable && (
           <Segmented
             label={d.edit}
             size="sm"
@@ -909,7 +921,7 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                   clip={olderClip(curtain)}
                   title={d.versionSlide(older.version, slide)}
                 />
-              ) : (
+              ) : hasPicture(older, slide) ? (
                 <img
                   className="dr-picture dr-compare__older"
                   src={pageUrl(older.version, slide, zoom > 1 ? undefined : 1200)}
@@ -917,6 +929,17 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
                   draggable={false}
                   style={{ clipPath: olderClip(curtain) }}
                 />
+              ) : (
+                <div className="dr-compare__older dr-compare__page" style={{ clipPath: olderClip(curtain) }}>
+                  <VersionFrame
+                    orgId={org.id}
+                    reviewId={review.id}
+                    version={older.version}
+                    slide={slide}
+                    box={{ w: size.w * k, h: size.h * k }}
+                    title={d.versionSlide(older.version, slide)}
+                  />
+                </div>
               )}
               <span className="dr-compare__tag" data-side="older" data-hidden={curtain < 0.12 || undefined}>
                 V{older.version}

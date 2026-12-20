@@ -230,7 +230,8 @@ export function designEditScript(id: string): string {
 }
 
 /** Marks each slide for its picture and says how many there are. */
-const MARK_SLIDES = `(() => {
+/** Marks each slide of the page open in the server's browser for its picture, and answers how many there are. */
+export const MARK_SLIDES = `(() => {
   const SLIDE = "section.slide, [data-slide]";
   const slides = [...document.querySelectorAll(SLIDE)].filter((s) => !(s.parentElement && s.parentElement.closest(SLIDE)));
   slides.forEach((s, i) => s.setAttribute("data-dd-shot", String(i)));
