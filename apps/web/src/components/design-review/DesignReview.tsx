@@ -28,6 +28,7 @@ import {
   Button,
   Chip,
   type ChipTone,
+  composes,
   Dialog,
   DialogFooter,
   Field,
@@ -35,6 +36,7 @@ import {
   Segmented,
   Spinner,
   Textarea,
+  typingInField,
 } from "@dougbot/ui";
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -630,8 +632,12 @@ export function DesignReviewBody({ review, w }: { review: VideoReview; w: Review
   keysLatest.current = keys;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A key typed into a field (any input, a text box, a select, an editable text) or still being composed is the
+      // field's: single keys here are shortcuts only on the page itself.
+      if (typingInField(e.target) || composes(e)) return;
       const el = e.target instanceof Element ? e.target : null;
-      if (el?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")) return;
+      if (el?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='dialog']"))
+        return;
       if (e.altKey) return;
       if (keysLatest.current(e.key, e.shiftKey, e.metaKey || e.ctrlKey)) e.preventDefault();
     };
