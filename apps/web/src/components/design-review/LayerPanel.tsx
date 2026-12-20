@@ -123,6 +123,13 @@ export function LayerPanel({
   onSave,
   onDiscard,
   onDone,
+  guideTool,
+  onGuideTool,
+  guidesShown,
+  onGuidesShown,
+  guidesHere,
+  onGuidesClear,
+  onRedoLayer,
 }: {
   w: ReviewWords;
   version: number;
@@ -150,8 +157,19 @@ export function LayerPanel({
   onSave: () => void;
   onDiscard: () => void;
   onDone: () => void;
+  /** The reviewer's straight guides: the one being drawn ("" none), shown or not, how many on this slide. */
+  guideTool: "h" | "v" | "diag" | "";
+  onGuideTool: (tool: "h" | "v" | "diag" | "") => void;
+  guidesShown: boolean;
+  onGuidesShown: (on: boolean) => void;
+  guidesHere: number;
+  onGuidesClear: () => void;
+  /** Asks the agent to redo the selected layer: a note on this slide that names it. */
+  onRedoLayer: (name: string, ask: string) => void;
 }) {
   const d = w.design;
+  const [redoing, setRedoing] = useState(false);
+  const [redoAsk, setRedoAsk] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const s = selected;
   const dirty = history.changes > 0;
@@ -282,6 +300,39 @@ export function LayerPanel({
               </Button>
             </div>
 
+            {redoing ? (
+              <div className="dr-field">
+                <Textarea
+                  aria-label={d.redoLayerHint}
+                  placeholder={d.redoLayerHint}
+                  value={redoAsk}
+                  rows={2}
+                  onChange={(e) => setRedoAsk(e.target.value)}
+                />
+                <div className="dr-acts">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon="send"
+                    disabled={redoAsk.trim() === ""}
+                    onClick={() => {
+                      onRedoLayer(s.name, redoAsk.trim());
+                      setRedoAsk("");
+                      setRedoing(false);
+                    }}
+                  >
+                    {d.redoLayerSend}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setRedoing(false)}>
+                    {d.redoLayerCancel}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button size="sm" icon="sparkle" onClick={() => setRedoing(true)}>
+                {d.redoLayer}
+              </Button>
+            )}
             {s.kind === "text" &&
               (s.text !== null ? (
                 <div className="dr-field">
@@ -421,6 +472,45 @@ export function LayerPanel({
             />
           </>
         )}
+      </section>
+
+      <section className="dr-panel__section" aria-label={d.guides}>
+        <h2 className="vr-notes__title">{d.guides}</h2>
+        <div className="dr-acts">
+          {(
+            [
+              ["h", d.guideH],
+              ["v", d.guideV],
+              ["diag", d.guideDiag],
+            ] as const
+          ).map(([kind, label]) => (
+            <Button
+              key={kind}
+              size="sm"
+              variant={guideTool === kind ? "primary" : "default"}
+              aria-pressed={guideTool === kind}
+              onClick={() => onGuideTool(guideTool === kind ? "" : kind)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        <div className="dr-acts">
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={guidesShown ? "eyeOff" : "eye"}
+            onClick={() => onGuidesShown(!guidesShown)}
+          >
+            {guidesShown ? d.guidesHide : d.guidesShow}
+          </Button>
+          {guidesHere > 0 && (
+            <Button size="sm" variant="ghost" icon="trash" onClick={onGuidesClear}>
+              {d.guidesClear}
+            </Button>
+          )}
+        </div>
+        {guideTool && <p className="vr-muted">{d.guidesHint}</p>}
       </section>
 
       <section className="dr-panel__section" aria-label={d.layers}>

@@ -113,6 +113,8 @@ export interface VideoReview extends VideoReviewSummary {
   brief: string;
   /** The task, the footage, the delivery. */
   links: { label: string; url: string }[];
+  /** A design piece's straight guides over its slides, in fractions (0 to 1) of the slide. */
+  guides?: ReviewGuide[];
   /** `light`: its light copy for phones is ready (`videoUrl` plays it unless `original`). */
   versions: VideoReviewVersion[];
   notes: VideoReviewNote[];
@@ -224,6 +226,16 @@ export interface VideoReviewVoiceInput {
 }
 
 /** A design piece edited by hand, saved as its next version. */
+/** A straight guide a reviewer drew over a slide: horizontal, vertical or slanted, in fractions of the slide. */
+export interface ReviewGuide {
+  slide: number;
+  kind: "h" | "v" | "diag";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
 export interface DesignEditInput {
   /** The version the editor opened: a newer one arriving meanwhile refuses the save. */
   baseVersion: number;

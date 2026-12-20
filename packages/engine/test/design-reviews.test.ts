@@ -18,6 +18,7 @@ import {
   previewKey,
   restoreArtifact,
   saveDesignEdit,
+  saveDesignGuides,
   sendDesignForReview,
   sendForReview,
   trashOwnFiles,
@@ -197,6 +198,50 @@ describe("design review", () => {
       saveDesignEdit(deps(), f.owner.id, f.org.id, sent.review.id, { baseVersion: 2, html: edited }),
     ).rejects.toThrow("not in review");
     expect((await listVideoReviews(deps(), f.owner.id, f.org.id))[0]?.medium).toBe("design");
+  });
+
+  test("the reviewer's guides stay on the review, over every version, and refuse what is not a guide", async () => {
+    f = await setup();
+    const html = await page();
+    const sent = await sendDesignForReview(deps(), ctx(), {
+      pages: [(await picture("01.png")).id],
+      sourceArtifactId: html.id,
+      title: "Post Guias",
+    });
+    const first = await getVideoReview(deps(), f.owner.id, f.org.id, sent.review.id);
+    expect(first.guides).toEqual([]);
+
+    const guides = [
+      { slide: 1, kind: "h" as const, x1: 0, y1: 0.5, x2: 1, y2: 0.5 },
+      { slide: 2, kind: "diag" as const, x1: 0.1, y1: 0.2, x2: 0.9, y2: 0.8 },
+    ];
+    expect(await saveDesignGuides(deps(), f.owner.id, f.org.id, sent.review.id, guides)).toEqual(guides);
+    // Replaces the list, makes no version, and a version made by hand still carries them.
+    await saveDesignEdit(deps(), f.owner.id, f.org.id, sent.review.id, { baseVersion: 1, html: PAGE });
+    const view = await getVideoReview(deps(), f.owner.id, f.org.id, sent.review.id);
+    expect(view.version).toBe(2);
+    expect(view.guides).toEqual(guides);
+    await saveDesignGuides(deps(), f.owner.id, f.org.id, sent.review.id, []);
+    expect((await getVideoReview(deps(), f.owner.id, f.org.id, sent.review.id)).guides).toEqual([]);
+
+    const bad = (g: unknown) => saveDesignGuides(deps(), f.owner.id, f.org.id, sent.review.id, [g as never]);
+    await expect(bad({ ...guides[0], x2: 1.5 })).rejects.toThrow("not valid");
+    await expect(bad({ ...guides[0], kind: "curve" })).rejects.toThrow("not valid");
+    await expect(bad({ ...guides[0], slide: 0 })).rejects.toThrow("not valid");
+    await expect(
+      saveDesignGuides(
+        deps(),
+        f.owner.id,
+        f.org.id,
+        sent.review.id,
+        Array.from({ length: 51 }, () => guides[0] as (typeof guides)[0]),
+      ),
+    ).rejects.toThrow("At most 50");
+
+    await decideVideoReview(deps(), f.owner.id, f.org.id, sent.review.id, { decision: "approve" });
+    await expect(saveDesignGuides(deps(), f.owner.id, f.org.id, sent.review.id, guides)).rejects.toThrow(
+      "not in review",
+    );
   });
 
   test("pictures only, a page that loads from elsewhere, and slides that are not pictures are told apart", async () => {

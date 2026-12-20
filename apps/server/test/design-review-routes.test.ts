@@ -70,6 +70,14 @@ test("a person reads the slides and the page, notes a slide's point and saves an
   expect(stale.status).toBe(409);
   expect(((await stale.json()) as { error: { code: string } }).error.code).toBe("video_review.stale_version");
 
+  // The reviewer's guides: kept on the review, no new version, and a bad one is refused.
+  const gs = [{ slide: 1, kind: "v", x1: 0.5, y1: 0, x2: 0.5, y2: 1 }];
+  const kept = await b(`${base}/guides`, { method: "PUT", json: { guides: gs } });
+  expect(kept.status).toBe(200);
+  expect(await kept.json()).toEqual({ guides: gs });
+  expect(((await (await b(base)).json()) as { guides: unknown[]; version: number }).guides).toEqual(gs);
+  expect((await b(`${base}/guides`, { method: "PUT", json: { guides: [{ ...gs[0], x1: 2 }] } })).status).toBe(400);
+
   // Without a session nothing of the piece leaves.
   const stranger = browser(t);
   expect((await stranger(`${base}/versions/1/source`)).status).toBe(401);

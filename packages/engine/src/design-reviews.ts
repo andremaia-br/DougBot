@@ -622,6 +622,45 @@ export async function designPagesZip(
   return zip(entries, { store: () => true });
 }
 
+/** The most guides a reviewer keeps on one piece. */
+export const DESIGN_GUIDES = 50;
+
+/**
+ * Keeps the reviewer's straight guides over the slides (fractions 0 to 1) on the review itself: they are about the
+ * piece, not a version, so no new version is made. The list replaces the one kept. Only while the piece is in review.
+ */
+export async function saveDesignGuides(
+  deps: Pick<VideoReviewDeps, "db">,
+  userId: string,
+  orgId: string,
+  reviewId: string,
+  guides: schema.ReviewGuide[],
+): Promise<schema.ReviewGuide[]> {
+  const review = await designReview(deps, userId, orgId, reviewId);
+  if (review.status !== "in_review") {
+    throw new ConflictError("This piece is not in review now", "video_review.not_open");
+  }
+  if (guides.length > DESIGN_GUIDES) {
+    throw new ValidationError(`At most ${DESIGN_GUIDES} guides`, "video_review.too_many_guides");
+  }
+  const clean: schema.ReviewGuide[] = [];
+  for (const g of guides) {
+    const nums = [g.x1, g.y1, g.x2, g.y2];
+    if (
+      !Number.isInteger(g.slide) ||
+      g.slide < 1 ||
+      g.slide > DESIGN_PAGES ||
+      !["h", "v", "diag"].includes(g.kind) ||
+      nums.some((n) => typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1)
+    ) {
+      throw new ValidationError("A guide is not valid", "video_review.bad_guide");
+    }
+    clean.push({ slide: g.slide, kind: g.kind, x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2 });
+  }
+  await deps.db.update(videoReviews).set({ guidesJson: clean }).where(eq(videoReviews.id, review.id));
+  return clean;
+}
+
 /** A version's editable page, as text: the editor runs it in a frame cut off from the app and the network. */
 export async function designSource(
   deps: Pick<VideoReviewDeps, "db" | "artifacts">,
