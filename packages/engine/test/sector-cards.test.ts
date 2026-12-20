@@ -3,6 +3,7 @@ import { createFakeWhatsAppGateway } from "@dougbot/adapters";
 import { and, eq, schema } from "@dougbot/db";
 import {
   agendaDay,
+  cardWords,
   createBlockToolSource,
   createWhatsAppAccount,
   dayBounds,
@@ -287,4 +288,14 @@ describe("the right hand's sector cards (docs/adr/doug-0020-doug-sector-cards.md
     expect(out?.isError).toBe(true);
     expect(String(out?.content)).toContain("act");
   });
+});
+
+test("the Portuguese words are Brazil's: the day's brief says Seu dia, never Portugal's teu or tua", () => {
+  const pt = cardWords("pt");
+  expect(pt.briefToday).toBe("Bom dia! Seu dia:");
+  // Each text, a function's with sample arguments (a count and a name serve every one of them).
+  const texts = Object.values(pt).map((w) =>
+    typeof w === "function" ? String((w as (...args: unknown[]) => string)(2, "Ana", "x")) : w,
+  );
+  for (const text of texts) expect(text).not.toMatch(/\b(teu|tua|teus|tuas|estás|contigo)\b/i);
 });
